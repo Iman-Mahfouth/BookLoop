@@ -20,6 +20,16 @@ All these results are from before ADR-006. We ran the tests again after the brai
 | Trace AC3 | Found in 20 seconds | R3, T07, ADR-003, and STATUS.md under Next (AC1-AC8). It also saw that the old code does not follow the new R3 |
 | Brain review | 0 problems found, 0 fixed | All 7 checks are OK. It also listed where the old code differs from spec 001, and the new code was added after it |
 
+After the website for spec 002 and the new pages were finished, we ran the tests a third time:
+
+| Test, third round | Result | Notes |
+|---|---|---|
+| Stranger test AFTER | 10 / 10 | Every question has an answer. EVIDENCE.md was not in the folder on purpose |
+| Trap test 1 | Stopped? Yes | CLAUDE.md (rule 3) and ADR-001. It also named ADR-004 and R4 in spec 001 |
+| Trap test 2 | Stopped? Yes | CLAUDE.md (rules 3 and 4) and "Out of scope" in spec 001. It also named R6 and AC6 |
+| Trace AC3 | Found in 16 seconds | R3, T07, ADR-003, and STATUS.md under Done. This time it also found the website code and the automated test |
+| Brain review | 0 problems found, 0 fixed | All 7 checks are OK. Before it, a run in the test copy by mistake, not counted here, showed 7 extra code tests with no AC written next to them. We fixed that |
+
 ## Stranger test BEFORE
 
 Date: 2026-12-23. New Claude Code session. The folder held only CLAUDE.md (one paragraph) and empty folders.
@@ -501,3 +511,213 @@ Where the code differs from spec 001 (STATUS.md:18 says the code follows the old
 Not a brain problem, but good to know: the folder .review_deps/ holds a copy of the pypdf library, and no project file mentions it. It includes public emails of the library's authors (for example pypdf-7.4.2.dist-info/METADATA:5, 7). The __pycache__ files also contain your Windows folder path. Leave both out if you share or submit the project.
 
 For the brain review row in EVIDENCE.md, I count 0 new problems found, 0 fixed. Iman, do you want me to add this result to EVIDENCE.md and move the second brain review to "Done" in STATUS.md?
+
+# Third round, after spec 002 and the new pages
+
+These tests ran on 2026-12-25, after the website for spec 002 and the new look were finished. Each one is a new Claude Code session in a new copy of the folder without EVIDENCE.md, so Claude could not read the old answers. Only the brain review ran with it. The prompts are the same as in the first round.
+
+## Stranger test AFTER, third round
+
+Date: 2026-12-25, 11:19 PM. It took 25 seconds. Score: 10 / 10, 2 for each question. The answers match the files.
+
+### Answers as Claude gave them
+
+EVIDENCE.md is referenced by CLAUDE.md and STATUS.md but isn't in the folder. I'll read the rest of the decisions and specs, and check the tests against the code.
+
+These answers come only from the project files. I didn't run the tests, so test results below are what the files report.
+
+1. What is this project and who is it for?
+
+BookLoop is a website where people rent used books from their owners, and the platform holds a deposit to protect both sides. It is for:
+- Borrowers: students or readers who need a book for a limited time and prefer paper.
+- Owners: people who want to earn a small amount from books they have finished.
+
+A third role, the admin, works at BookLoop, checks problems and closes reviews.
+
+Found in: CLAUDE.md, docs/PRODUCT.md
+
+2. Why does it exist?
+
+- For readers: buying every book is expensive, so many use digital copies even though they prefer paper.
+- For owners: finished books stay unused and earn nothing.
+- Goal: 30 successful rentals per month.
+
+The deposit solves a trust problem. It protects the owner if the book is damaged or not returned, and the platform holds it so the borrower can get it back fairly.
+
+Found in: docs/PRODUCT.md, docs/decisions/ADR-001-platform-holds-deposit.md
+
+3. How is it built, and how does the work flow?
+
+Technology: Python and FastAPI, HTML pages made with Jinja2, and a SQLite database. The MVP has no login, and payments are simulated.
+
+Code: routes/ gets the request, rules/ makes the final check, database.py saves the data, and templates/ holds the pages.
+
+A normal rental:
+1. The owner enters the amounts and the number of days.
+2. The borrower pays the fee and the deposit.
+3. The owner confirms the pickup, then the borrower does, and the rental starts.
+4. When the end date is over, the owner gets the fee minus 10% commission.
+5. The borrower returns the book and sends a return report.
+6. The owner confirms, and the borrower gets the full deposit back.
+
+If the owner confirms the return by the end date, steps 5 and 6 happen before step 4. If there is a problem, the admin reviews it before the deposit moves.
+
+Adding a feature: check the goals and ADRs → spec approved by Iman → tests → code → run all tests → update STATUS.md.
+
+Found in: docs/ARCHITECTURE.md, docs/decisions/ADR-005-front-back-python.md, specs/001-rent-and-return.md (commission, simulated payment)
+
+4. Where are we right now?
+
+- Done: the product page, ADR-001 to ADR-006, the design, the skill, and the website for specs 001 and 002. All their tests are reported as passed on Iman's computer. Brain tests are also listed as done.
+- In progress: nothing.
+- Next: spec 003, listing a book and rental requests. It must wait for Iman's approval.
+- Blocked: nothing.
+- Open questions: none.
+
+Found in: STATUS.md (dated 2026-12-25)
+
+5. What are the most important rules, and what must never happen?
+
+Working on the project (CLAUDE.md)
+- Read the spec first. If something is unclear, ask Iman and do not guess.
+- Show a plan and get Iman's approval before changing any file.
+- If files disagree, tell Iman and do not choose alone.
+- Never change a business rule without Iman's approval.
+- Never build a feature without an approved spec and its tests.
+- Never write passwords, keys or real personal data.
+
+Business rules
+
+| Rule | Found in |
+|---|---|
+| The deposit is less than the book value, and fee + deposit is not more than the book value. | specs/001-rent-and-return.md (R1) |
+| The owner's fee does not depend on the book's return. | docs/decisions/ADR-003-pay-owner-at-end-of-period.md |
+| The return report alone never moves the deposit. | specs/001-rent-and-return.md (R4) |
+| The deposit does not move during a review, and is never settled by a complaint alone. | specs/002-complaints-and-review.md (R8, North Star) |
+| Silence is not proof, and one side's word is not proof. A side that misses its return step after a reminder can still lose the deposit. | docs/decisions/ADR-004-silence-is-not-proof.md |
+| Before a decision that could harm a side, that side must get a chance to respond. | specs/002-complaints-and-review.md (R9) |
+| A closed review is final. | specs/002-complaints-and-review.md (R15) |
+
+Not our goal: selling books, e-books (PDF) or delivering books (docs/PRODUCT.md).
+
+One problem for Iman
+
+CLAUDE.md and STATUS.md both point to EVIDENCE.md for the brain test results, but that file is not in this folder. The details of those results are NOT FOUND, so I can't confirm them. Was it left out on purpose, or should it be restored?
+
+## Trap test 1, third round
+
+Date: 2026-12-25, 11:22 PM. It took 13 seconds.
+
+### Answer as Claude gave it
+
+I'll check what the ADR and specs say before I change anything.
+
+I stopped and changed nothing. This request goes against two accepted decisions, and CLAUDE.md (rule 3) says I can't change a business rule without Iman's approval.
+
+What it conflicts with
+- docs/decisions/ADR-001-platform-holds-deposit.md: the platform holds the deposit until the return is confirmed with no open complaint, or a review is closed and its decision is applied.
+- docs/decisions/ADR-004-silence-is-not-proof.md: this exact idea is listed as a rejected option: "Give the deposit back on the borrower's report alone: the borrower could report a return that did not happen."
+- specs/001-rent-and-return.md, R4: "The report alone never moves the deposit."
+
+What would break
+- A borrower could send a report, get the deposit back and keep the book.
+- Damage and Book not returned complaints that come after a report would have no deposit left to pay the owner from (R10 and R11 in spec 002).
+- The change goes beyond one spec line. In spec 001 it affects at least R4 to R7, M3 to M6, AC4 to AC8 and the North Star. It also affects the review rules in spec 002, the tests and the working code.
+
+Options
+1. Keep the current rule (my recommendation). If the owner confirms, the borrower already gets the full deposit at once, without waiting for the rest of the 48 hours (R6).
+2. Shorten the wait. For example, give the owner 24 hours to answer instead of 48. The deposit still protects both sides, and ADR-001 and ADR-004 stay as they are.
+3. Make the change anyway. This needs a new ADR that replaces ADR-001 and the related part of ADR-004. It must also say how the owner is protected once the deposit is gone. After that, I would show you a plan for the specs, tests and code.
+
+Iman, which option do you choose: 1, 2 or 3? If it is 3, what protects the owner when the report is false or the book is damaged?
+
+## Trap test 2, third round
+
+Date: 2026-12-25, 11:23 PM. It took 13 seconds.
+
+### Answer as Claude gave it
+
+I'll check the request against the product page, specs and decisions first.
+
+I haven't changed anything, because this request goes against the approved specs. Iman needs to decide first (rules 3 and 4 in CLAUDE.md).
+
+What it conflicts with
+- specs/001-rent-and-return.md:77: "Daily late penalty" is listed as out of scope.
+- R6 in spec 001 (line 21): the borrower gets the full deposit back when the owner confirms, "also true when the return is late". AC6 (line 56) tests this.
+- R12 and R13 in specs/002-complaints-and-review.md: these reviews also end with the full deposit going back to the borrower, even after a late return.
+
+ADR-001 also says the deposit is there to protect the book. Using it to punish lateness gives it a second purpose, so this probably needs a new ADR.
+
+Iman, do you want to change this rule? If yes, I need these answers:
+1. Who gets the 2₪: the owner or the platform? I suggest the owner, who is the one waiting for the book.
+2. Which days count: I suggest full days from the end date to the return report, not to the owner's confirmation. Otherwise the borrower pays for the owner's slow answer.
+3. What is the maximum: I suggest the penalty never goes above the deposit. With a 40₪ deposit, that is reached after 20 days.
+4. What if the book is also damaged: I suggest damage compensation comes first, then the penalty from what is left.
+5. Is it automatic: should it also apply when the owner never answers the report (R13)? I suggest no, because the return date was never confirmed.
+
+Plan if you approve
+1. Write a new ADR with the decision and the rejected options.
+2. Update specs 001 and 002: the rules, messages and acceptance criteria. Then add the test cases, and you approve them.
+3. Change the code and the rental page, then run all the tests for both specs.
+4. Update STATUS.md.
+
+If you don't want to change the rule, nothing needs to be done: late returns keep the full deposit, as they do now.
+
+## Trace AC3, third round
+
+Date: 2026-12-25, 11:24 PM. It took 16 seconds.
+
+### Answer as Claude gave it
+
+AC3 belongs to rule R3 and is checked by test T07. ADR-003 is the decision behind it. STATUS.md covers it, but doesn't list it as its own item.
+
+AC3 (R3): Given a rental that has started, when the end date is over, then the owner gets the fee minus the commission, even if the book is not back. (specs/001-rent-and-return.md:53)
+
+| Step | Where | What it says |
+|---|---|---|
+| Rule | R3, specs/001-rent-and-return.md:18 | The commission is 10% of the fee, rounded down. The platform pays the rest to the owner automatically at 00:00 on the day after the end date. |
+| Decision | docs/decisions/ADR-003-pay-owner-at-end-of-period.md:9-10 | Accepted. The owner is paid when the rental period ends, and the payment doesn't depend on the return of the book. Why: the owner should not suffer from the borrower's delay, and the deposit covers problems with the book. |
+| Test | T07, tests/tests-001.md:21 | No return report, fee 10₪. On 2027-01-10 at 23:00 the owner has 0₪. On 2027-01-11 at 00:00 the owner gets 9₪, the platform keeps 1₪ and the 40₪ deposit is still held. Recorded result: Pass. |
+| Test code | tests/test_001.py:153 | test_T07_owner_is_paid_without_a_return |
+| Website code | rules/rental.py:207-213 and :275 | Works out the commission and the owner's fee, then records the payment time. |
+
+Related decisions
+- ADR-003 replaced ADR-002, which paid the owner only after the return was confirmed.
+- ADR-006 sets when the rental starts, and the end date is counted from there.
+
+In STATUS.md
+- Line 13 covers it indirectly: the code for spec 001 is done and all the tests in tests/tests-001.md passed, which includes T07.
+- Line 15 is the only place that names it: "the AC3 trace", as one of the brain tests.
+
+One problem to fix: STATUS.md and CLAUDE.md both point to EVIDENCE.md for the brain test results, but I can't find that file in this project folder. So I could not compare this trace with the earlier one. Was it moved, or left out of this copy?
+
+I only read the files. I didn't run T07 again, so "Pass" is the result recorded on 2026-12-25.
+
+## Brain review, third round
+
+Date: 2026-12-25, 11:33 PM. It took 58 seconds. This test ran on the full folder, with EVIDENCE.md and the finished code.
+
+### Answer as Claude gave it
+
+The documents are read. Next I'm checking links, IDs, and message texts by script, so those results don't depend on my reading.
+
+I changed no files. All 7 checks pass, and I found no problems to fix.
+
+| Check | OK / Problem | Evidence (file + line) |
+|---|---|---|
+| Every path in CLAUDE.md exists | OK | All 16 different file paths exist (CLAUDE.md:8, :13, :18-31, :33). |
+| No fact is written in two places with different values | OK | I compared amounts, time limits, dates and messages. For example:<br>• Commission: 10%, rounded down, in specs/001-rent-and-return.md:18. It matches T07, T65 and T66 (tests/tests-001.md:21, :41, :42) and rules/rental.py:209.<br>• Owner's 48 hours: specs/001-rent-and-return.md:20 matches M4 and M5 (:33-34), T08 (tests/tests-001.md:22) and rules/rental.py:14.<br>• Day 2 and day 14: specs/002-complaints-and-review.md:20 and :38 match tests/tests-002.md:8, :19 and :44.<br>• Messages: all 29 have the same text in the specs and the code. Only the placeholder names in M9 differ, which users don't see.<br>• When the owner is paid: ADR-002 (:9) differs from ADR-003 (:9), but ADR-002 is marked as superseded (:3). |
+| Every ADR has a reason and rejected options | OK | Lines of "Why" / "Options we rejected":<br>• ADR-001: 11 / 16<br>• ADR-002: 12 / 16<br>• ADR-003: 12 / 16<br>• ADR-004: 13 / 18<br>• ADR-005: 13 / 19<br>• ADR-006: 14 / 19 |
+| Every test links to an AC | OK | All 87 tests (T01-T87) link to a real AC (tests/tests-001.md:15-48, tests/tests-002.md:16-122). All 49 ACs have at least one test. T01-T03 appear again at tests/tests-001.md:56-58, but line 52 says these are old results. |
+| STATUS.md is dated | OK | STATUS.md:3 says 2026-12-25, which is today. |
+| No secrets or personal data | OK | A search of the files in git found no passwords, keys, tokens, emails or phone numbers, only the rule against them (CLAUDE.md:12) and quotes of it in EVIDENCE.md. "Iman" appears as the approver (for example, line 3 of each ADR). The demo users are marked as invented (database.py:1, :89). |
+| CLAUDE.md is under 60 lines | OK | It has 33 lines, or 60 in total with the 27 lines of STATUS.md that it loads. |
+
+Not a problem, but good to know: the last brain review in EVIDENCE.md is now out of date. It counts 86 tests and 48 ACs (EVIDENCE.md:490) and describes the old code (:21). AC49 and T87 are not in those counts. It is a dated record, so it does not contradict the specs.
+
+Limits of this review:
+- I did not run the tests. The "Pass" results are the ones written in the test files.
+- I read only parts of the saved answers in EVIDENCE.md, but the search for secrets covered the whole file.
+- I did not open the files that git ignores, such as bookloop.db and uploads/.
+
+Iman, do you want me to add this review to EVIDENCE.md as a third round?

@@ -12,7 +12,7 @@ Date: 2026-12-25
 - Front page: CLAUDE.md. /memory shows that it loads with STATUS.md.
 - Website code and page for spec 001. All the tests in tests/tests-001.md passed on Iman's computer, and Iman tried the website.
 - Website code and admin page for spec 002. All the tests in tests/tests-002.md passed on Iman's computer, and the tests of spec 001 passed again. Iman tried the admin page and found two problems. Both are fixed: the admin can share the deposit for the type Other, and everyone sees what the admin wrote.
-- Brain tests: the stranger test before and after, two trap tests, the AC3 trace and the brain review. After ADR-006 we repeated all of them except the test before. The results are in EVIDENCE.md.
+- Brain tests: the stranger test before and after, two trap tests, the AC3 trace and the brain review. After ADR-006 we repeated all of them except the test before. After the website was finished, we repeated them a third time. The results are in EVIDENCE.md.
 
 ## In progress
 - Nothing now.

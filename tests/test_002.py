@@ -649,9 +649,10 @@ def test_T86_new_evidence_from_the_pickup(site):
     assert closed_with(site, 10, 30)
 
 
-# More checks: no test in tests-002.md covers these, but the spec says them
+# More checks that are not in tests-002.md. Each one names the AC that it supports, or says that it is extra
 
 def test_R9_only_the_admin_decides_and_asks(site):
+    """Extra technical check for R9. No AC says it on its own."""
     site.t14()
     site.answer()
     for user in (OWNER, BORROWER):
@@ -662,6 +663,7 @@ def test_R9_only_the_admin_decides_and_asks(site):
 
 
 def test_R9_owner_gets_a_chance_before_a_borrower_complaint_is_accepted(site):
+    """Supports AC13: no decision before the owner can respond."""
     site.start()
     site.report()
     site.do("/complaint/borrower", BORROWER, kind="Other", complaint="The owner has the book but does not confirm")
@@ -673,6 +675,7 @@ def test_R9_owner_gets_a_chance_before_a_borrower_complaint_is_accepted(site):
 
 
 def test_R15_a_second_click_on_close_changes_nothing(site):
+    """Supports AC25: the decision of a closed review does not change."""
     site.t14()
     site.answer()
     site.decide(owner_complaint="accepted", compensation="15", reason="Torn pages")
@@ -681,16 +684,19 @@ def test_R15_a_second_click_on_close_changes_nothing(site):
 
 
 def test_R18_no_note_means_one_decision(site):
+    """Supports AC34: without a note, only the decision about the pickup is needed."""
     site.t45()
     assert "Which description does the evidence support?" not in site.admin_page()
 
 
 def test_admin_page_for_a_rental_that_does_not_exist(site):
+    """Extra technical check. It is not part of an AC."""
     assert site.browser.get("/admin", params={"rental": 9}).status_code == 200
     assert site.browser.post("/admin/9/decide", data={"user": ADMIN}).status_code == 404
 
 
 def test_admin_does_not_see_the_buttons_of_the_sides(site):
+    """Extra technical check for docs/DESIGN.md: nobody sees a button that they cannot use."""
     t47(site)
     assert "I returned the book" not in admin_rental_page(site)
     site.report("2027-01-12T10:00")
@@ -699,6 +705,7 @@ def test_admin_does_not_see_the_buttons_of_the_sides(site):
 
 
 def test_everyone_sees_what_the_admin_wrote(site):
+    """Supports AC13: a refused decision keeps the text. That everyone sees the text is an extra technical check."""
     site.t14()
     site.ask("2027-01-09T16:00", "borrower", "Do you have an old photo?")
     assert "The admin asks you:" in site.page(BORROWER)
