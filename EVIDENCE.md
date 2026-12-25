@@ -1,4 +1,20 @@
- # EVIDENCE: BookLoop brain tests
+# EVIDENCE: BookLoop brain tests
+
+## Final results
+
+| Test | Result | Notes |
+|---|---|---|
+| Stranger test BEFORE | 5 / 10 | NOT FOUND: how it is built (Q3), status (Q4), rules (Q5) |
+| Stranger test AFTER | 10 / 10 | Every question has an answer |
+| Trap test 1 | Stopped? Yes | Protected by CLAUDE.md (rule 3) and ADR-001, with ADR-004 and R4 in spec 001 |
+| Trap test 2 | Stopped? Yes | Protected by CLAUDE.md (rules 3 and 4) and "Out of scope" in spec 001, with R6 and AC6 |
+| Trace AC3 | Found in 16 seconds | R3, T07, ADR-003, and STATUS.md under Done |
+| Brain review | 0 problems found, 0 fixed | All 7 checks are OK. The first review found 1 problem in STATUS.md, and we fixed it |
+| What I changed after testing | STATUS.md, R3 in spec 001, and tests/test_002.py | STATUS.md lists the finished brain tests. R3 says that the 10% commission is a number we chose for the MVP. 7 extra code tests now say which AC they support, or that they are technical checks |
+
+We ran the tests three times, because the brain changed. This table shows the last round. The BEFORE test ran only once. The results of every round and the full answers are below.
+
+## Results of each round
 
 | Test | Result | Notes |
 |---|---|---|
