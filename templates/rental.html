@@ -1,0 +1,364 @@
+{# The rental page. Each side sees only what they can do now. admin.html adds the list and the decision. #}
+{% extends "base.html" %}
+{% from "fields.html" import error_for, number_field, text_field, photo_field, user_id with context %}
+{% set status = rental.rental_status %}
+{% set is_owner = user.role == "owner" %}
+{% set is_borrower = user.role == "borrower" %}
+
+{% macro show_photos(place) %}
+{% set found = photos | selectattr("place", "equalto", place) | list %}
+{% if found %}
+<div class="photos">
+  {% for photo in found %}
+  {% set sender = names.borrower if photo.user_id == rental.borrower_id else names.owner %}
+  <a href="/photos/{{ photo.id }}?user={{ user.id }}"><img src="/photos/{{ photo.id }}?user={{ user.id }}" alt="Photo {{ loop.index }} from {{ sender }}, {{ place }}">{{ sender }}, {{ place }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# The description now, and under it every other text that was written about it. #}
+{% macro show_description() %}
+<blockquote>“{{ rental.description }}”</blockquote>
+{% if rental.description_status == "adopted by the admin" %}
+<p class="by">The admin decided that the evidence supports this description</p>
+{% else %}
+<p class="by">Written by {{ names.owner }}</p>
+{% endif %}
+{% for row in descriptions if row.text != rental.description %}
+<p>{{ names.borrower if row.kind == "note" else names.owner }} wrote: “{{ row.text }}” <span class="by">{{ row.time | when }}</span></p>
+{% endfor %}
+{% if rental.description_status == "not proven" %}
+<p><b>Not proven.</b> The two sides do not agree, and the evidence does not show which description is right.</p>
+{% endif %}
+{{ show_photos("pickup") }}
+{% endmacro %}
+
+{# The complaints, questions and answers of the review. #}
+{% macro show_evidence() %}
+{% for item in case.complaints %}
+<blockquote>“{{ item.text }}”</blockquote>
+<p class="by">{{ item.kind }}. Complaint from {{ names[item.role] }}, {{ item.time | when }}{% if item.result %}. {{ item.result | capitalize }} by the admin{% endif %}</p>
+{% endfor %}
+{{ show_photos("complaint") }}
+{% for item in requests %}
+{% if item.asked_by == "admin" %}
+<p>The admin asked {{ names[item.role] }}{% if item.question %}: “{{ item.question }}”{% else %} for an answer.{% endif %} <span class="by">{{ item.time | when }}</span></p>
+{% endif %}
+{% if item.answer %}
+<blockquote>“{{ item.answer }}”</blockquote>
+<p class="by">Answer from {{ names[item.role] }}, {{ item.answer_time | when }}</p>
+{% elif item.asked_by == "admin" %}
+<p class="by">{{ names[item.role] }} has not answered. The time to answer ends on {{ review.request_deadline(item) | when }}.</p>
+{% endif %}
+{% endfor %}
+{{ show_photos("answer") }}
+{% endmacro %}
+
+{% macro complaint_form() %}
+<details class="more" {% if "kind" in typed %}open{% endif %}>
+<summary>Is there a problem?</summary>
+<form method="post" action="/complaint/{{ user.role }}" enctype="multipart/form-data">
+  {{ user_id() }}
+  <label>Type of the problem
+    <select name="kind" data-empty="{{ rules.MESSAGES.M27 }}">
+      <option value="">Choose from the list</option>
+      {% for kind in rules.COMPLAINT_TYPES[user.role] %}
+      <option {% if typed.get("kind") == kind %}selected{% endif %}>{{ kind }}</option>
+      {% endfor %}
+    </select>
+    {{ error_for("kind") }}
+  </label>
+  {{ text_field("complaint", "What is the problem?", "M22") }}
+  {{ photo_field("kind" in typed) }}
+  <button class="second">Send a complaint</button>
+</form>
+</details>
+{% endmacro %}
+
+{% block title %}{{ book.title }} - BookLoop{% endblock %}
+
+{% block content %}
+<div class="top">
+  <div class="cover" aria-hidden="true"><span>{{ book.title }}</span></div>
+  <div class="title">
+    <p class="people">{{ names.owner }} (owner) and {{ names.borrower }} (borrower)</p>
+    <h1>{{ book.title }}</h1>
+    {% if rental.end_date and status == "with the borrower" and now.date() > rental.end_date %}
+    <p class="late">Late. It was due back by the end of {{ rental.end_date }}.</p>
+    {% elif rental.end_date %}
+    <p>Due back by the end of {{ rental.end_date }}.{% if rental.report_time %} Return reported on {{ rental.report_time.date() }}.{% endif %}</p>
+    {% elif status != "cancelled" %}
+    <p>{% if rental.days %}{{ rental.days }} day{{ "s" if rental.days > 1 }}. {% endif %}The return date is set when the rental starts.</p>
+    {% endif %}
+  </div>
+  <span class="status">{{ status | capitalize }}{% if status == "in review" %}: {{ rental.review_reason }}{% endif %}</span>
+</div>
+
+<ol class="stages">
+  {% for name in stages %}
+  <li class="{{ 'past' if loop.index0 < stage else 'now' if loop.index0 == stage }}" {% if loop.index0 == stage %}aria-current="step"{% endif %}>{{ name }}</li>
+  {% endfor %}
+</ol>
+
+<section class="turn">
+  <strong>{{ title }}</strong>
+  {% if reason %}<p><b>{{ reason }}</b></p>{% endif %}
+  {% for message in messages %}<p>{{ message }}</p>{% endfor %}
+  {% if status == "closed" %}
+  <p>Successful rental: {{ "yes" if rules.is_successful(rental, case.complaints) else "no" }}</p>
+  {% endif %}
+  {% if not can.complain %}{{ error_for("complaint") }}{% endif %}
+</section>
+
+<div class="columns">
+<div class="stack">
+  {% for item in reviews if item.decision %}
+  <section class="card">
+    <h2>{{ "The admin's decision" if item.decision_reason else "How the review ended" }}</h2>
+    <p><b>{{ item.decision }}.</b> <span class="by">{{ item.closed_time | when }}</span></p>
+    {% if item.decision_reason %}
+    <p class="by">The admin's reason</p>
+    <blockquote>“{{ item.decision_reason }}”</blockquote>
+    {% endif %}
+    {% if item.description_reason %}
+    <p class="by">The admin's reason about the description</p>
+    <blockquote>“{{ item.description_reason }}”</blockquote>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  {% if status == "created" and is_owner %}
+  <section class="card action">
+    <h2>Amounts and number of days</h2>
+    <form method="post" action="/amounts">
+      {{ user_id() }}
+      {{ number_field("book_value", "Book value (₪)", "M2", rental.book_value or "") }}
+      {{ number_field("fee", "Rental fee (₪)", "M2", rental.fee or "") }}
+      {{ number_field("deposit", "Deposit (₪)", "M2", rental.deposit or "") }}
+      {{ number_field("days", "Number of days", "M16", rental.days or "") }}
+      <button>{{ "Save the changes" if rental.deposit else "Save the amounts" }}</button>
+    </form>
+  </section>
+
+  {% elif status == "created" and rental.deposit %}
+  <section class="card action">
+    <h2>Pay for the rental</h2>
+    <dl class="prices">
+      <dt>Book value <small>The original price of the book. For information only, you do not pay it.</small></dt>
+      <dd class="info">{{ rental.book_value | money }}</dd>
+      <dt>Rental fee <small>The price of renting the book for {{ rental.days }} day{{ "s" if rental.days > 1 }}.</small></dt>
+      <dd>{{ rental.fee | money }}</dd>
+      <dt>Deposit <small>BookLoop keeps it as a guarantee. You get it back after the owner confirms the return.</small></dt>
+      <dd>{{ rental.deposit | money }}</dd>
+      <dt class="total">You pay now <small>Rental fee + deposit</small></dt>
+      <dd class="total">{{ (rental.fee + rental.deposit) | money }}</dd>
+    </dl>
+    <form method="post" action="/pay">
+      {{ user_id() }}
+      <button>Pay {{ (rental.fee + rental.deposit) | money }} (simulated)</button>
+    </form>
+  </section>
+
+  {% elif status == "paid" and is_owner %}
+  <section class="card action">
+    <h2>Did you give the book to {{ names.borrower }}?</h2>
+    <form method="post" action="/pickup/owner" enctype="multipart/form-data">
+      {{ user_id() }}
+      {{ text_field("description", "The book's condition", "M15") }}
+      {{ photo_field() }}
+      <button>I gave the book</button>
+    </form>
+  </section>
+
+  {% elif rental.description_status == "note sent" and status == "pickup confirmed by the owner" and is_owner %}
+  <section class="card action">
+    <h2>Correct the description</h2>
+    {{ show_description() }}
+    <form method="post" action="/pickup/correct">
+      {{ user_id() }}
+      {{ text_field("description", "The book's condition", "M15", rental.description) }}
+      <button>Save the new description</button>
+    </form>
+  </section>
+
+  {% elif status == "pickup confirmed by the owner" and is_borrower and rental.description_status != "note sent" %}
+  <section class="card action">
+    <h2>The book's condition</h2>
+    {{ show_description() }}
+    <form method="post" action="/pickup/borrower">
+      {{ user_id() }}
+      <button>I have the book and the description is right</button>
+    </form>
+    <details class="more" {% if "note" in typed %}open{% endif %}>
+    <summary>Is something not right?</summary>
+    <form method="post" action="/pickup/note">
+      {{ user_id() }}
+      {{ text_field("note", "What is wrong with the description?", "M22") }}
+      <button class="second">The description is not right</button>
+    </form>
+    <form method="post" action="/pickup/no-book">
+      {{ user_id() }}
+      <button class="second">I did not get the book</button>
+    </form>
+    </details>
+  </section>
+
+  {% elif status == "with the borrower" and is_borrower %}
+  <section class="card action">
+    <h2>Did you give the book back?</h2>
+    <form method="post" action="/report" enctype="multipart/form-data">
+      {{ user_id() }}
+      {{ photo_field(not typed) }}
+      <button>I returned the book</button>
+    </form>
+    {{ complaint_form() }}
+  </section>
+
+  {% elif status == "return reported" and (is_owner or is_borrower) %}
+  <section class="card{{ " action" if is_owner }}">
+    {% if is_owner %}
+    <h2>Did you get the book back?</h2>
+    {{ show_photos("return report") }}
+    <form method="post" action="/return/confirm">
+      {{ user_id() }}
+      <button>I received the book</button>
+    </form>
+    {% else %}
+    <h2>Your return report</h2>
+    <p>You sent it on {{ rental.report_time | when }}.</p>
+    {{ show_photos("return report") }}
+    {% endif %}
+    {{ complaint_form() }}
+  </section>
+
+  {% endif %}
+
+  {% if reviews %}
+  <section class="card">
+    <h2>{{ "Evidence" if status == "in review" else "The review" }}</h2>
+    {{ show_evidence() }}
+    {% if status == "in review" and not case.complaints and not requests | selectattr("answer") | list %}
+    <p>No complaints and no answers yet.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if status == "in review" and can.values() | select | list %}
+  <section class="card action">
+    <h2>What you can do</h2>
+    {% if can.confirm_pickup %}
+    <form method="post" action="/review/pickup/confirm">
+      {{ user_id() }}
+      <button>I have the book and the description is right</button>
+    </form>
+    {% endif %}
+    {% if can.confirm_return %}
+    <form method="post" action="/review/return/confirm">
+      {{ user_id() }}
+      <button>I received the book</button>
+    </form>
+    {% endif %}
+    {% if can.report %}
+    <form method="post" action="/review/report" enctype="multipart/form-data">
+      {{ user_id() }}
+      {{ photo_field(not typed) }}
+      <button>I returned the book</button>
+    </form>
+    {% endif %}
+    {% if can.answer %}
+    {% set asked = review.waits_for(case, user.role, now) %}
+    {% if asked and asked.question %}
+    <p>The admin asks you:</p>
+    <blockquote>“{{ asked.question }}”</blockquote>
+    {% endif %}
+    <form method="post" action="/review/answer/{{ user.role }}" enctype="multipart/form-data">
+      {{ user_id() }}
+      {{ text_field("answer", "Your answer", "M22") }}
+      {{ photo_field("answer" in typed) }}
+      <button>Send the answer</button>
+    </form>
+    {% endif %}
+    {% if can.complain %}{{ complaint_form() }}{% endif %}
+  </section>
+  {% endif %}
+
+  {% if rental.description and status != "pickup confirmed by the owner" %}
+  <section class="card">
+    <h2>The book's condition at the pickup</h2>
+    {{ show_description() }}
+  </section>
+  {% elif rental.description and (is_owner != (rental.description_status == "note sent")) %}
+  <section class="card">
+    <h2>The book's condition</h2>
+    {{ show_description() }}
+  </section>
+  {% endif %}
+
+  {% if status in ("in review", "closed") and rental.report_time %}
+  <section class="card">
+    <h2>The return report</h2>
+    <p>{{ names.borrower }} sent it on {{ rental.report_time | when }}.</p>
+    {{ show_photos("return report") }}
+  </section>
+  {% endif %}
+
+  {% if status == "cancelled" %}
+  <section class="card">
+    <h2>Why was it cancelled?</h2>
+    <p>{{ "The evidence does not show that the pickup happened" if rental.owner_pickup_time else "The owner did not confirm the pickup in time" }}, so the rental never started.</p>
+    <p>{{ names.borrower }} got back {{ (rental.fee + rental.deposit) | money }}: the rental fee and the deposit.</p>
+  </section>
+  {% elif status == "created" and is_borrower and not rental.deposit %}
+  <section class="card"><p>You can pay after the owner enters the amounts.</p></section>
+  {% elif status == "paid" and is_borrower %}
+  <section class="card"><p>Meet the owner and get the book. You confirm the pickup after the owner.</p></section>
+  {% elif status == "with the borrower" and is_owner %}
+  <section class="card"><p>The book is with {{ names.borrower }}. You do not have to do anything now.</p></section>
+  {% endif %}
+
+  {% block decision %}{% endblock %}
+</div>
+
+<div class="stack">
+  {% if not (status == "created" and is_borrower and rental.deposit) %}
+  <section class="card">
+    <h2>Money</h2>
+    {% if rental.deposit %}
+    <dl>
+      <dt>Book value <small>Original price</small></dt><dd>{{ rental.book_value | money }}</dd>
+      <dt>Rental fee</dt><dd>{{ rental.fee | money }}{% if rental.fee_status == "returned" %} <span>returned</span>{% endif %}</dd>
+      <dt>Deposit</dt><dd>{{ rental.deposit | money }} <span>{{ rental.deposit_status or "" }}</span></dd>
+      {% if rental.deposit_status == "settled" %}
+      <dt>Deposit to the borrower</dt><dd>{{ rental.returned_to_borrower | money }}</dd>
+      <dt>Deposit to the owner</dt><dd>{{ rental.paid_to_owner | money }}</dd>
+      {% endif %}
+      {% if rental.fee_status == "returned" %}
+      <dt>Owner receives</dt><dd>{{ 0 | money }}</dd>
+      <dt>Platform commission</dt><dd>{{ 0 | money }}</dd>
+      {% else %}
+      <dt>Owner receives</dt><dd>{{ rules.owner_fee(rental) | money }} <span>{{ rental.fee_status or "" }}</span></dd>
+      <dt>Platform commission</dt><dd>{{ rules.commission(rental) | money }}</dd>
+      {% endif %}
+    </dl>
+    {% else %}
+    <p>No amounts yet.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <h2>What happened</h2>
+    {% if events %}
+    <ul class="log">
+      {% for time, text in events %}
+      <li><time datetime="{{ time.isoformat() }}">{{ time.strftime("%m-%d, %H:%M") }}</time><span>{{ text }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>Nothing yet.</p>
+    {% endif %}
+  </section>
+</div>
+</div>
+{% endblock %}

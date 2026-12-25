@@ -1,0 +1,32 @@
+{# The form fields. An error is shown next to its field, and the typed text stays. #}
+{% macro error_for(field) %}
+<span class="error" id="error-{{ field }}" role="alert" {% if not error or error.field != field %}hidden{% endif %}>{{ error if error and error.field == field }}</span>
+{% endmacro %}
+
+{% macro number_field(name, label, empty=none, value="") %}
+<label>{{ label }}
+  <input name="{{ name }}" inputmode="numeric" autocomplete="off" {% if empty %}data-empty="{{ rules.MESSAGES[empty] }}"{% endif %} value="{{ typed.get(name, value) }}">
+  {{ error_for(name) }}
+</label>
+{% endmacro %}
+
+{% macro text_field(name, label, empty=none, value="") %}
+<label>{{ label }}
+  <textarea name="{{ name }}" rows="2" {% if empty %}data-empty="{{ rules.MESSAGES[empty] }}"{% endif %}>{{ typed.get(name, value) }}</textarea>
+  {{ error_for(name) }}
+</label>
+{% endmacro %}
+
+{# `was_sent`: a page can have two photo fields, so only the form that was sent shows the error. #}
+{% macro photo_field(was_sent=true) %}
+<label>Photos <small>(optional, up to 3, JPG or PNG)</small>
+  <input type="file" name="photos" accept="image/jpeg,image/png" multiple>
+  {% if was_sent %}{{ error_for("photos") }}{% endif %}
+</label>
+{% endmacro %}
+
+{% macro choice(name, value, label) %}
+<label class="choice"><input type="radio" name="{{ name }}" value="{{ value }}" {% if typed.get(name) == value %}checked{% endif %}> {{ label }}</label>
+{% endmacro %}
+
+{% macro user_id() %}<input type="hidden" name="user" value="{{ user.id }}">{% endmacro %}

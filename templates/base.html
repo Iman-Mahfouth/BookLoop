@@ -1,0 +1,38 @@
+{# The top bar and the demo clock. Every page uses it. #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}BookLoop{% endblock %}</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body class="{{ color }}" data-started="{{ started }}">
+<header>
+  <a class="logo" href="/?user={{ user.id }}">
+    <span><b>Book<i>Loop</i></b><small>Rent a book. Bring it back.</small></span>
+  </a>
+  <nav aria-label="Pick a user">
+    {% for person in users %}
+    <a href="/?user={{ person.id }}" {% if person.id == user.id %}aria-current="page"{% endif %}><span class="avatar {{ person.role }}" aria-hidden="true">{{ person.name[0] }}</span>{{ person.name }} ({{ person.role }})</a>
+    {% endfor %}
+  </nav>
+</header>
+
+<form class="clock" method="post" action="/clock/move" aria-label="Demo clock">
+  <input type="hidden" name="user" value="{{ user.id }}">
+  <span><b>Demo clock:</b> {{ now | when }}</span>
+  <span>
+    <button name="step" value="hour">+1 hour</button>
+    <button name="step" value="day">+1 day</button>
+    <button class="start-over" formaction="/clock/reset" title="A new rental, with the clock at its start">↺ Start over</button>
+  </span>
+</form>
+
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

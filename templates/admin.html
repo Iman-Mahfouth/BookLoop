@@ -1,0 +1,116 @@
+{# The admin page: the open reviews, then the same rental page with the decision form. #}
+{% extends "rental.html" if rental else "base.html" %}
+{% from "fields.html" import error_for, number_field, text_field, choice, user_id with context %}
+
+{# app.js fills in the two shares while the admin types. #}
+{% macro shares(field) %}
+<p class="shares" data-for="{{ field }}" data-deposit="{{ rental.deposit }}">{{ names.owner }} gets <b>?</b>. {{ names.borrower }} gets the rest: <b>?</b>.</p>
+{% endmacro %}
+
+{% block content %}
+<section class="card reviews">
+  <h2>Open reviews</h2>
+  {% if open_reviews %}
+  <table>
+    <tr><th>Book</th><th>Reason</th><th>Started</th><th>Complaints, notes and answers</th><th>Photos</th><th>Deposit</th></tr>
+    {% for item in open_reviews %}
+    <tr>
+      <td><a href="/admin?rental={{ item.rental.id }}">{{ item.book.title }}</a></td>
+      <td>{{ item.rental.review_reason }}</td>
+      <td>{{ item.case.review.start_time | when }}</td>
+      <td>
+        {% for complaint in item.case.complaints %}<div>{{ complaint.kind }}, from the {{ complaint.role }}: “{{ complaint.text }}”</div>{% endfor %}
+        {% if item.case.note %}<div>Note about the description: “{{ item.case.note }}”</div>{% endif %}
+        {% for request in item.answers %}<div>Answer from the {{ request.role }}: “{{ request.answer }}”</div>{% else %}<div>No answers yet</div>{% endfor %}
+      </td>
+      <td>{{ item.photos | length }}</td>
+      <td>{{ item.rental.deposit | money }}, {{ item.rental.deposit_status }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p>There are no open reviews.</p>
+  {% endif %}
+</section>
+{{ super() }}
+{% endblock %}
+
+{% block decision %}
+{% if case.review %}
+{% if can_ask %}
+<section class="card">
+  <h2>Do you need more evidence?</h2>
+  <form method="post" action="/admin/{{ rental.id }}/ask">
+    {{ user_id() }}
+    <label>Who do you want to ask?
+      <select name="who">
+        {% if can_ask | length == 2 %}<option value="both">Both sides</option>{% endif %}
+        {% for role in can_ask %}<option value="{{ role }}">{{ names[role] }} ({{ role }})</option>{% endfor %}
+      </select>
+    </label>
+    {{ text_field("question", "Your question. Both sides can see it") }}
+    <button class="second">Ask for an answer</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card action">
+  <h2>Your decision</h2>
+  {% for role in to_hear %}
+  {% set asked = review.waits_for(case, role, now) %}
+  <p class="wait"><b>{{ names[role] }} did not respond yet.</b>
+    {% if asked %}A decision against {{ names[role] }} has to wait for the answer, or until {{ review.request_deadline(asked) | when }}.
+    {% else %}Before a decision against {{ names[role] }}, ask for an answer above.{% endif %}</p>
+  {% endfor %}
+  {% if close_from and now < close_from %}
+  <p>You can close this review from {{ close_from | when }}, if nothing changes before that.</p>
+  {{ error_for("reason") }}
+  {% else %}
+  <form method="post" action="/admin/{{ rental.id }}/decide">
+    {{ user_id() }}
+    {% if case.review.reason == "Pickup not confirmed" %}
+    <fieldset>
+      <legend>Did the pickup happen?</legend>
+      {{ choice("pickup", "yes", "Yes, the evidence shows it. The rental starts now") }}
+      {{ choice("pickup", "no", "No, the evidence does not show it. The rental is cancelled") }}
+    </fieldset>
+    {% elif case.review.reason == "Complaint" %}
+    {% for complaint in case.complaints %}
+    <fieldset>
+      <legend>{{ complaint.kind }}, complaint from {{ names[complaint.role] }}</legend>
+      {{ choice(complaint.role ~ "_complaint", "accepted", "Accept the complaint") }}
+      {{ choice(complaint.role ~ "_complaint", "rejected", "Reject the complaint") }}
+    </fieldset>
+    {% if complaint.kind == "Damage" %}
+    <div class="if-accepted">
+      {{ number_field("compensation", "Compensation for the owner (₪), up to " ~ rental.deposit) }}
+      {{ shares("compensation") }}
+    </div>
+    {% endif %}
+    {% endfor %}
+    {% if case.complaints | selectattr("kind", "equalto", "Other") | list %}
+    {% set owner_other = case.complaints | selectattr("role", "equalto", "owner") | selectattr("kind", "equalto", "Other") | list %}
+    <div {% if not owner_other %}class="if-other"{% endif %}>
+      {{ number_field("owner_amount", "How much of the " ~ (rental.deposit | money) ~ " deposit goes to " ~ names.owner ~ "? (from 0 to " ~ rental.deposit ~ ")") }}
+      {{ shares("owner_amount") }}
+    </div>
+    {% endif %}
+    {% else %}
+    <p>{{ names.borrower if rental.report_time else names.owner }} gets the full deposit.</p>
+    {% endif %}
+    {{ text_field("reason", "Reason. Both sides see it after you close the review", "M13") }}
+    {% if case.review.reason == "Pickup not confirmed" and case.note %}
+    <fieldset class="if-pickup">
+      <legend>Which description does the evidence support?</legend>
+      {{ choice("description", "owner", names.owner ~ "'s: “" ~ rental.description ~ "”") }}
+      {{ choice("description", "borrower", names.borrower ~ "'s: “" ~ case.note ~ "”") }}
+      {{ choice("description", "not proven", "Not proven") }}
+      {{ text_field("description_reason", "Reason for the description") }}
+    </fieldset>
+    {% endif %}
+    <button>Close the review</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,6 @@
+bookloop.db
+__pycache__/
+.pytest_cache/
+.review_deps/
+uploads/
+.claude/settings.local.json
