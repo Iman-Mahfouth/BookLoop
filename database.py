@@ -6,9 +6,9 @@ from dataclasses import fields
 from datetime import date, datetime
 
 from rules.rental import Rental
-from rules.review import Complaint, Request, Review
+from rules.review import Case, Complaint, Request, Review, ReviewReason
 
-VERSION = 3  # change it when TABLES changes: the app then makes the demo data again
+VERSION = 4  # change it when TABLES changes: the app then makes the demo data again
 DEMO_START = datetime(2027, 1, 3, 9, 0)
 
 TABLES = """
@@ -20,11 +20,12 @@ CREATE TABLE rental (
     borrower_id INTEGER REFERENCES user(id),
     days INTEGER, book_value INTEGER, fee INTEGER, deposit INTEGER,
     description TEXT, description_status TEXT, end_date TEXT,
-    rental_status TEXT, review_reason TEXT, fee_status TEXT, deposit_status TEXT,
+    rental_status TEXT, fee_status TEXT, deposit_status TEXT,
     returned_to_borrower INTEGER, paid_to_owner INTEGER,
+    settle_result TEXT, settle_reason TEXT, returned_reason TEXT,
     paid_time TEXT, owner_pickup_time TEXT, borrower_pickup_time TEXT, no_book_time TEXT,
     start_time TEXT, fee_paid_time TEXT, report_time TEXT, return_confirmed_time TEXT,
-    review_time TEXT, closed_time TEXT, cancelled_time TEXT
+    closed_time TEXT, cancelled_time TEXT
 );
 CREATE TABLE description (
     id INTEGER PRIMARY KEY,
@@ -32,32 +33,48 @@ CREATE TABLE description (
     user_id INTEGER REFERENCES user(id),
     kind TEXT, text TEXT, time TEXT
 );
-CREATE TABLE complaint (
-    id INTEGER PRIMARY KEY,
-    rental_id INTEGER REFERENCES rental(id),
-    role TEXT, kind TEXT, text TEXT, time TEXT, result TEXT
-);
 CREATE TABLE review (
     id INTEGER PRIMARY KEY,
     rental_id INTEGER REFERENCES rental(id),
-    reason TEXT, start_time TEXT, decision TEXT, decision_reason TEXT,
-    description_decision TEXT, description_reason TEXT, closed_time TEXT
+    start_time TEXT, closed_time TEXT, ended TEXT, pickup_reason TEXT,
+    description_decision TEXT, description_reason TEXT
+);
+CREATE TABLE review_reason (
+    id INTEGER PRIMARY KEY,
+    review_id INTEGER REFERENCES review(id),
+    reason TEXT, start_time TEXT, end_time TEXT
 );
 CREATE TABLE request (
     id INTEGER PRIMARY KEY,
     review_id INTEGER REFERENCES review(id),
-    role TEXT, asked_by TEXT, question TEXT, time TEXT, answer TEXT, answer_time TEXT
+    role TEXT, asked_by TEXT, question TEXT, time TEXT, answer TEXT, answer_time TEXT, after_report INTEGER
+);
+CREATE TABLE complaint (
+    id INTEGER PRIMARY KEY,
+    rental_id INTEGER REFERENCES rental(id),
+    review_id INTEGER REFERENCES review(id),
+    role TEXT, kind TEXT, text TEXT, time TEXT, received INTEGER, after_report INTEGER,
+    result TEXT, reason TEXT, amount INTEGER, decision_time TEXT
 );
 CREATE TABLE photo (
     id INTEGER PRIMARY KEY,
     rental_id INTEGER REFERENCES rental(id),
     user_id INTEGER REFERENCES user(id),
+    complaint_id INTEGER REFERENCES complaint(id),
+    request_id INTEGER REFERENCES request(id),
     place TEXT, file_name TEXT, time TEXT
+);
+CREATE TABLE shared_photo (
+    request_id INTEGER REFERENCES request(id),
+    photo_id INTEGER REFERENCES photo(id)
 );
 CREATE TABLE demo_clock (now TEXT);
 """
 
-TABLE_NAMES = ("demo_clock", "photo", "complaint", "request", "review", "description", "rental", "book", "user")
+TABLE_NAMES = (
+    "demo_clock", "shared_photo", "photo", "complaint", "request", "review_reason", "review",
+    "description", "rental", "book", "user",
+)
 RENTAL_FIELDS = [field.name for field in fields(Rental)]
 
 
@@ -143,8 +160,8 @@ def add_description(db, rental_id, user_id, kind, text, now):
 
 
 def save_item(db, table, item):
-    """Save a Complaint, Review or Request. A new one gets its id here."""
-    names = [field.name for field in fields(item)]
+    """Save a Complaint, Review, ReviewReason or Request. A new one gets its id here."""
+    names = [field.name for field in fields(item) if "rows" not in field.metadata]
     values = [getattr(item, name) for name in names]
     values = [value.isoformat() if isinstance(value, datetime) else value for value in values]
     marks = ", ".join("?" for _ in names)
@@ -153,13 +170,15 @@ def save_item(db, table, item):
 
 
 def get_items(db, table, kind, column, value):
-    """Read rows as Complaint, Review or Request objects, oldest first."""
+    """Read rows as Complaint, Review, ReviewReason or Request objects, oldest first."""
     items = []
     for row in db.execute(f"SELECT * FROM {table} WHERE {column} = ? ORDER BY id", (value,)):
         values = dict(row)
         for name in values:
             if values[name] and name.endswith("time"):
                 values[name] = datetime.fromisoformat(values[name])
+            elif name in ("received", "after_report"):
+                values[name] = bool(values[name])
         items.append(kind(**values))
     return items
 
@@ -168,16 +187,40 @@ def get_complaints(db, rental_id):
     return get_items(db, "complaint", Complaint, "rental_id", rental_id)
 
 
-def get_reviews(db, rental_id):
-    return get_items(db, "review", Review, "rental_id", rental_id)
-
-
 def get_requests(db, review_id):
     return get_items(db, "request", Request, "review_id", review_id)
 
 
-def get_rentals_in_review(db):
-    rows = db.execute("SELECT id FROM rental WHERE rental_status = 'in review' ORDER BY review_time")
+def get_reviews(db, rental_id):
+    reviews = get_items(db, "review", Review, "rental_id", rental_id)
+    for review in reviews:
+        review.reasons = get_items(db, "review_reason", ReviewReason, "review_id", review.id)
+        review.requests = get_requests(db, review.id)
+    return reviews
+
+
+def get_case(db, rental_id):
+    """All the reviews and complaints of one rental, and the borrower's last note about the description."""
+    notes = [row["text"] for row in get_rows(db, "description", rental_id) if row["kind"] == "note"]
+    return Case(get_reviews(db, rental_id), get_complaints(db, rental_id), notes[-1] if notes else None)
+
+
+def save_case(db, case):
+    for review in case.reviews:
+        save_item(db, "review", review)
+        for table, items in (("review_reason", review.reasons), ("request", review.requests)):
+            for item in items:
+                item.review_id = review.id
+                save_item(db, table, item)
+    for complaint in case.complaints:
+        if complaint.review_id is None:
+            complaint.review_id = case.reviews[-1].id
+        save_item(db, "complaint", complaint)
+
+
+def get_open_rentals(db):
+    """The started or paid rentals with a deposit that is still held."""
+    rows = db.execute("SELECT id FROM rental WHERE deposit_status = 'held' ORDER BY id")
     return [get_rental(db, row["id"]) for row in rows.fetchall()]
 
 
@@ -187,16 +230,30 @@ def get_last_reviewed(db):
     return row["rental_id"] if row else None
 
 
-def add_photo(db, rental_id, user_id, place, file_name, now):
-    """`place` is pickup, return report, complaint or answer."""
+def add_photo(db, rental_id, user_id, place, file_name, now, complaint_id=None, request_id=None):
+    """`place` is pickup, return report, complaint or answer. The last two also have the id of their complaint or request."""
     db.execute(
-        "INSERT INTO photo (rental_id, user_id, place, file_name, time) VALUES (?, ?, ?, ?, ?)",
-        (rental_id, user_id, place, file_name, now.isoformat()),
+        "INSERT INTO photo (rental_id, user_id, place, file_name, time, complaint_id, request_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (rental_id, user_id, place, file_name, now.isoformat(), complaint_id, request_id),
     )
 
 
 def get_photo(db, photo_id):
     return db.execute("SELECT * FROM photo WHERE id = ?", (photo_id,)).fetchone()
+
+
+def share_photo(db, request_id, photo_id):
+    db.execute("INSERT INTO shared_photo VALUES (?, ?)", (request_id, photo_id))
+
+
+def get_shared_photos(db, rental_id):
+    """Each photo that the admin shared, with the request and the side that can open it."""
+    return db.execute(
+        "SELECT shared_photo.photo_id, request.id AS request_id, request.role FROM shared_photo "
+        "JOIN request ON request.id = shared_photo.request_id JOIN review ON review.id = request.review_id "
+        "WHERE review.rental_id = ?",
+        (rental_id,),
+    ).fetchall()
 
 
 def get_rows(db, table, rental_id):

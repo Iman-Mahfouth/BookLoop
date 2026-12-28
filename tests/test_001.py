@@ -4,7 +4,10 @@ Run them from the bookloop folder: python -m pytest tests
 """
 
 import re
+import struct
 import sys
+import zlib
+from base64 import b64decode
 from datetime import date, datetime
 from html import unescape
 from pathlib import Path
@@ -22,12 +25,38 @@ OWNER, BORROWER, ADMIN, OTHER_BORROWER = 1, 2, 3, 4
 MB = 1024 * 1024
 
 
+# A real JPG of 24 x 24 pixels
+SMALL_JPG = b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7"
+    "gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8"
+    "fHx8fHx8fHz/wAARCAAYABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUF"
+    "BAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVW"
+    "V1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi"
+    "4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAEC"
+    "AxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVm"
+    "Z2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq"
+    "8vP09fb3+Pn6/9oADAMBAAIRAxEAPwAvPKbdNFgSOzKFIDNjp+Ofr0J7GmiVGixDKjRl93JCAsM8YJwDx9OvqARJhsCqyrLISkYK"
+    "ZClssDkHjBJHHqamUOkYeRUVc7dzfLkc8EdOp4OCec5oAcIV2Q7412MD94DOcnGcDk88cdeeT1KZkziJJwfnYsCZACpz/s89fTt6"
+    "ciigBNqB7hRAY5DhZAuCQeGOfmwc5HPbNONqVzLHcFjG5WXGQq4yu0Z+7ycZ9s/UooAht4/M2RypJFbCIKqCM54Ybskn6HHuSM8Z"
+    "KKKAP//Z"
+)
+
+
 def jpg(size=1000):
-    return b"\xff\xd8\xff\xe0" + b"0" * (size - 6) + b"\xff\xd9"
+    """A real photo. Zeros after its end make the file as big as we need, and it still opens."""
+    return SMALL_JPG.ljust(size, b"0")
 
 
-def png(size=1000):
-    return b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"0" * (size - 16)
+def png(size=1000, width=8, height=8):
+    """A real black image, written by hand so that the tests need no image library."""
+
+    def part(name, content):
+        return struct.pack(">I", len(content)) + name + content + struct.pack(">I", zlib.crc32(name + content))
+
+    header = struct.pack(">IIBBBBB", width, height, 1, 0, 0, 0, 0)
+    pixels = zlib.compress(bytes(height * (1 + (width + 7) // 8)))
+    image = b"\x89PNG\r\n\x1a\n" + part(b"IHDR", header) + part(b"IDAT", pixels) + part(b"IEND", b"")
+    return image.ljust(size, b"0")
 
 
 class Site:
@@ -91,9 +120,21 @@ class Site:
         self.go_to(time)
         return self.do("/return/confirm", OWNER)
 
-    def complain(self, time="2027-01-09T15:00", kind="Damage", text="10 pages are torn"):
+    def complain(self, time="2027-01-09T15:00", kind="Damage", text="10 pages are torn", received=False, photos=()):
+        """The owner's complaint. `received` is the mark "I received the book"."""
         self.go_to(time)
-        return self.do("/complaint/owner", OWNER, kind=kind, complaint=text)
+        mark = {"received": "yes"} if received else {}
+        return self.do("/complaint/owner", OWNER, photos, kind=kind, complaint=text, **mark)
+
+    def disagree(self, time="2027-01-03T10:00", note="The cover is torn"):
+        """The borrower has the book, but the description is not right."""
+        self.go_to(time)
+        return self.do("/pickup/disagree", BORROWER, note=note)
+
+    @property
+    def reviews(self):
+        with database.open_database(self.path) as db:
+            return database.get_reviews(db, 1)
 
 
 @pytest.fixture
@@ -105,6 +146,11 @@ def errors_on(page):
     """The texts of the error boxes that the user sees."""
     boxes = re.findall(r'<span class="error"([^>]*)>(.*?)</span>', page, re.S)
     return [text for attributes, text in boxes if "hidden" not in attributes]
+
+
+def labels(page):
+    """The review labels on this page. An empty list means that the page shows no review."""
+    return re.findall(r">\s*(In review(?:: [^<]*?)?)\s*<", page)
 
 
 def held(rental):
@@ -207,7 +253,8 @@ def test_T12_complaint_starts_a_review(site):
     site.report()
     site.complain()
     assert held(site.rental)
-    assert site.rental.rental_status == "in review"
+    assert site.rental.rental_status == "return reported"
+    assert len(site.reviews) == 1 and labels(site.page(OWNER))
 
 
 def test_T13_complaint_after_confirming(site):
@@ -348,6 +395,7 @@ def test_T65_T66_commission_is_rounded_down(site, fee, kept, paid):
 
 
 def send_note(site, text="The cover is torn"):
+    """The borrower did not take the book, because the description is not right."""
     site.pay()
     site.owner_confirms()
     site.go_to("2027-01-03T10:00")
@@ -401,6 +449,73 @@ def test_T81_no_agreement_on_the_description(site):
     send_note(site)
     site.go_to("2027-01-05T09:30")
     rental = site.rental
-    assert rental.start_time is None
-    assert (rental.rental_status, rental.review_reason) == ("in review", "Pickup not confirmed")
+    assert (rental.rental_status, rental.start_time) == ("pickup confirmed by the owner", None)
+    assert "In review: Pickup not confirmed" in labels(site.page(OWNER))
     assert held(rental) and rental.fee_status == "waiting"
+
+
+# The rules of 2026-12-28
+
+def test_T88_borrower_has_the_book_but_does_not_agree(site):
+    site.pay()
+    site.owner_confirms()
+    site.disagree()
+    rental = site.rental
+    assert (rental.rental_status, rental.start_time) == ("with the borrower", datetime(2027, 1, 3, 10))
+    assert rental.end_date == date(2027, 1, 10)
+    message = MESSAGES["M30"].replace("{date}", "2027-01-10")
+    for user in (OWNER, BORROWER):
+        page = site.page(user)
+        assert message in page and "In review: Description" in labels(page)
+    assert held(rental)
+
+
+def test_T89_disagree_with_only_spaces(site):
+    site.pay()
+    site.owner_confirms()
+    assert errors_on(site.disagree(note="   ")) == [MESSAGES["M22"]]
+    assert site.rental.start_time is None
+    assert site.reviews == []
+    assert [row["kind"] for row in site.rows("description")] == ["original"]
+
+
+LATE = "Late. It was due back by the end of 2027-01-10."
+
+
+def test_T90_late_also_during_a_review(site):
+    site.start()
+    site.go_to("2027-01-10T23:00")
+    assert LATE not in site.page(BORROWER)
+    for time in ("2027-01-11T00:00", "2027-01-13T00:00"):
+        site.go_to(time)
+        assert LATE in site.page(OWNER) and LATE in site.page(BORROWER)
+    assert len(site.reviews) == 1
+
+
+def test_T91_after_a_late_report(site):
+    site.start()
+    site.report("2027-01-12T10:00")
+    page = site.page(OWNER)
+    assert LATE not in page and "Return reported on 2027-01-12, 2 days late." in page
+    site.confirm("2027-01-12T12:00")
+    page = site.page(OWNER)
+    assert LATE not in page and "2027-01-12" in page
+
+
+@pytest.mark.parametrize(
+    "photos",
+    [
+        [("fake.jpg", b"\xff\xd8\xff\xff\xd9")],
+        [("cut.jpg", SMALL_JPG[: len(SMALL_JPG) // 2])],
+        [("fake.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")],
+        [("cut.png", png(width=800, height=800)[:60])],
+        [("huge.png", png(width=8000, height=7000))],
+        [("good.jpg", jpg()), ("fake.jpg", b"\xff\xd8\xff\xff\xd9")],
+    ],
+    ids=["T92 fake jpg", "T92 cut jpg", "T92 fake png", "T92 cut png", "T93 56 million pixels", "T94 one good, one fake"],
+)
+def test_T92_T93_T94_photos_that_do_not_open(site, photos):
+    site.start()
+    assert errors_on(site.report(photos=photos)) == [MESSAGES["M24"]]
+    assert site.rental.rental_status == "with the borrower"
+    assert site.rows("photo") == [] and list(site.uploads.iterdir()) == []

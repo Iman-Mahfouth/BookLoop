@@ -15,17 +15,30 @@ for (const form of document.querySelectorAll("form")) {
   });
 }
 
-// Shows how the deposit is shared while the admin types the owner's part.
+// Shows how the deposit would be shared while the admin fills in the decision.
 for (const line of document.querySelectorAll(".shares")) {
-  const field = document.querySelector(`[name="${line.dataset.for}"]`);
+  const form = line.closest("form");
+  const { kind, saved, deposit } = line.dataset;
   const [owner, borrower] = line.querySelectorAll("b");
-  const show = () => {
-    const amount = Number(field.value);
-    const isRight = /^\d+$/.test(field.value.trim()) && amount <= Number(line.dataset.deposit);
-    owner.textContent = isRight ? `${amount}₪` : "?";
-    borrower.textContent = isRight ? `${line.dataset.deposit - amount}₪` : "?";
+  const amountNow = () => {
+    const data = new FormData(form);
+    const result = data.get("result");
+    if (form.querySelector('[name="result"]') && !result) return null;
+    let cameBack = data.get("returned") || line.dataset.return;
+    if (kind === "Book not returned" && result === "accepted" && line.dataset.return !== "yes") cameBack = "no";
+    if (cameBack === "no") return Number(deposit);
+    if (cameBack !== "yes") return null;
+    if (result !== "accepted" || kind === "Book not returned") return Number(saved);
+    const amount = data.get("amount").trim();
+    const total = Number(saved) + Number(amount);
+    return /^\d+$/.test(amount) && total <= Number(deposit) ? total : null;
   };
-  field.addEventListener("input", show);
+  const show = () => {
+    const amount = amountNow();
+    owner.textContent = amount === null ? "?" : `${amount}₪`;
+    borrower.textContent = amount === null ? "?" : `${deposit - amount}₪`;
+  };
+  form.addEventListener("input", show);
   show();
 }
 
@@ -33,11 +46,16 @@ for (const line of document.querySelectorAll(".shares")) {
 // The key has the start time of the website, so an old text does not come back after a restart.
 const draftKey = `draft-${document.body.dataset.started}-${document.querySelector('[name="user"]').value}`;
 const textFields = [...document.querySelectorAll("textarea")];
+const nameOf = (field) => {
+  const complaint = field.form.elements.complaint;
+  const id = complaint?.type === "hidden" ? complaint.value : "";
+  return `${field.form.getAttribute("action")} ${id} ${field.name}`;
+};
 let sentForm = null;
 
 const draft = JSON.parse(sessionStorage.getItem(draftKey) || "{}");
 for (const field of textFields) {
-  if (field.value === "" && draft[field.name]) field.value = draft[field.name];
+  if (field.value === "" && draft[nameOf(field)]) field.value = draft[nameOf(field)];
 }
 
 addEventListener("submit", (event) => {
@@ -50,5 +68,5 @@ addEventListener("submit", (event) => {
 });
 addEventListener("pagehide", () => {
   const unsent = textFields.filter((field) => field.form !== sentForm && field.value.trim());
-  sessionStorage.setItem(draftKey, JSON.stringify(Object.fromEntries(unsent.map((field) => [field.name, field.value]))));
+  sessionStorage.setItem(draftKey, JSON.stringify(Object.fromEntries(unsent.map((field) => [nameOf(field), field.value]))));
 });

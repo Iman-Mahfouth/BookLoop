@@ -1,6 +1,6 @@
 # ADR-006: The rental starts at the pickup
 
-Date: 2026-12-25  .  Status: Accepted  .  Decided by: Iman
+Date: 2026-12-25  .  Status: Accepted, one case added by ADR-008  .  Decided by: Iman
 
 ## Context
 The borrower pays before they get the book. When we tried the website, the end date was fixed, so a rental could start after its own end. And if the pickup never happened, the borrower's money stayed with the platform with no end.

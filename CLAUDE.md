@@ -21,6 +21,9 @@ BookLoop is a website where people rent used books from their owners, and the pl
 | What if one side does not answer? | docs/decisions/ADR-004-silence-is-not-proof.md |
 | Why Python, and why no login? | docs/decisions/ADR-005-front-back-python.md |
 | When does the rental start, and what if the pickup does not happen? | docs/decisions/ADR-006-rental-starts-at-pickup.md |
+| Why does a complaint not close the rental, and when does the deposit move? | docs/decisions/ADR-007-complaints-do-not-close-the-rental.md |
+| What if the borrower has the book but does not agree with its description? | docs/decisions/ADR-008-having-the-book-is-not-agreeing.md |
+| Who can see a complaint? | docs/decisions/ADR-009-complaints-are-private.md |
 | What are the rules for renting and returning? | specs/001-rent-and-return.md |
 | What are the rules for complaints and reviews? | specs/002-complaints-and-review.md |
 | How do we test them? | tests/tests-001.md and tests/tests-002.md |

@@ -1,6 +1,6 @@
 # ADR-004: Silence is not proof
 
-Date: 2026-12-23  .  Status: Accepted  .  Decided by: Iman
+Date: 2026-12-23  .  Status: Accepted, changed in two points by ADR-007  .  Decided by: Iman
 
 ## Context
 After a rental, one side may not answer, or the two sides may say different things. The platform holds the deposit (ADR-001) and needs a fair way to decide who gets it.

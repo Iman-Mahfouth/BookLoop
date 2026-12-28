@@ -1,6 +1,6 @@
 # ADR-001: The platform holds the deposit
 
-Date: 2026-12-23  .  Status: Accepted  .  Decided by: Iman
+Date: 2026-12-23  .  Status: Accepted, one case added by ADR-006, changed in two points by ADR-007  .  Decided by: Iman
 
 ## Context
 The borrower takes a book that belongs to someone else. The owner needs protection if the book is damaged or not returned. The borrower needs to know the deposit will come back.

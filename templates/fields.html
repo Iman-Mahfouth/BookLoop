@@ -1,32 +1,33 @@
-{# The form fields. An error is shown next to its field, and the typed text stays. #}
-{% macro error_for(field) %}
-<span class="error" id="error-{{ field }}" role="alert" {% if not error or error.field != field %}hidden{% endif %}>{{ error if error and error.field == field }}</span>
+{# The form fields. A page can have many forms, so `form` is the name of this one.
+   Only the form that was sent shows the error next to its field and keeps the typed text. #}
+{% macro error_for(field, form=none) %}
+{% set shown = error and error.field == field and (form is none or form == sent_form) %}
+<span class="error" role="alert" {% if not shown %}hidden{% endif %}>{{ error if shown }}</span>
 {% endmacro %}
 
-{% macro number_field(name, label, empty=none, value="") %}
+{% macro number_field(name, label, form, empty=none, value="") %}
 <label>{{ label }}
-  <input name="{{ name }}" inputmode="numeric" autocomplete="off" {% if empty %}data-empty="{{ rules.MESSAGES[empty] }}"{% endif %} value="{{ typed.get(name, value) }}">
-  {{ error_for(name) }}
+  <input name="{{ name }}" inputmode="numeric" autocomplete="off" {% if empty %}data-empty="{{ rules.MESSAGES[empty] }}"{% endif %} value="{{ typed.get(name, value) if form == sent_form else value }}">
+  {{ error_for(name, form) }}
 </label>
 {% endmacro %}
 
-{% macro text_field(name, label, empty=none, value="") %}
+{% macro text_field(name, label, form, empty=none, value="") %}
 <label>{{ label }}
-  <textarea name="{{ name }}" rows="2" {% if empty %}data-empty="{{ rules.MESSAGES[empty] }}"{% endif %}>{{ typed.get(name, value) }}</textarea>
-  {{ error_for(name) }}
+  <textarea name="{{ name }}" rows="2" {% if empty %}data-empty="{{ rules.MESSAGES[empty] }}"{% endif %}>{{ typed.get(name, value) if form == sent_form else value }}</textarea>
+  {{ error_for(name, form) }}
 </label>
 {% endmacro %}
 
-{# `was_sent`: a page can have two photo fields, so only the form that was sent shows the error. #}
-{% macro photo_field(was_sent=true) %}
+{% macro photo_field(form) %}
 <label>Photos <small>(optional, up to 3, JPG or PNG)</small>
   <input type="file" name="photos" accept="image/jpeg,image/png" multiple>
-  {% if was_sent %}{{ error_for("photos") }}{% endif %}
+  {{ error_for("photos", form) }}
 </label>
 {% endmacro %}
 
-{% macro choice(name, value, label) %}
-<label class="choice"><input type="radio" name="{{ name }}" value="{{ value }}" {% if typed.get(name) == value %}checked{% endif %}> {{ label }}</label>
+{% macro choice(name, value, label, form, required=false) %}
+<label class="choice"><input type="radio" name="{{ name }}" value="{{ value }}" {% if required %}required{% endif %} {% if form == sent_form and typed.get(name) == value %}checked{% endif %}> {{ label }}</label>
 {% endmacro %}
 
 {% macro user_id() %}<input type="hidden" name="user" value="{{ user.id }}">{% endmacro %}

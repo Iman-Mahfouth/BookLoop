@@ -12,7 +12,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 import database
-from routes.photos import save_photos
+from routes.photos import save_photos, visible_photos
 from rules import rental as rules
 from rules import review
 
@@ -27,7 +27,7 @@ COLORS = {
     "pickup confirmed by the owner": "blue",
     "with the borrower": "green",
     "return reported": "amber",
-    "in review": "red",
+    "received by the owner": "amber",
 }
 
 
@@ -46,13 +46,25 @@ def stage_of(rental):
     status = rental.rental_status
     if status == "created":
         return "Payment" if rental.deposit else "Amounts"
-    if status == "in review":
-        return "Pickup" if rental.review_reason == "Pickup not confirmed" else "Return"
-    return {"with the borrower": "With the borrower", "return reported": "Return", "closed": "Closed"}.get(status, "Pickup")
+    stages = {
+        "with the borrower": "With the borrower",
+        "return reported": "Return",
+        "received by the owner": "Return",
+        "closed": "Closed",
+    }
+    return stages.get(status, "Pickup")
 
 
-def turns_of(rental, case, now):
-    """Whose turn it is and what they do, for example {"owner": "confirm the pickup by ..."}."""
+def last_report_day(rental):
+    return rental.end_date + timedelta(days=rules.LAST_DAY)
+
+
+def turns_of(rental, case, role, now):
+    """Whose turn it is and what they do, for example {"owner": "confirm the pickup by ..."}. `role` is who looks."""
+    if case.review:
+        return review_turns(rental, case, role, now)
+    if review.waits_for_settlement(rental, case, now):
+        return {"admin": "settle the deposit"}
     status = rental.rental_status
     if status == "created" and not rental.deposit:
         return {"owner": "enter the amounts and the number of days"}
@@ -64,27 +76,29 @@ def turns_of(rental, case, now):
         until = format_time(rules.pickup_deadline(rental))
         if rental.description_status == "note sent":
             return {"owner": f"correct the description. The borrower must confirm by {until}"}
-        return {"borrower": f"confirm the pickup by {until}"}
+        return {"borrower": f"answer about the pickup by {until}"}
     if status == "with the borrower":
         return {"borrower": f"return the book by the end of {rental.end_date}, then send the return report"}
     if status == "return reported":
         return {"owner": f"answer the return report by {format_time(rules.answer_deadline(rental))}"}
-    if status == "in review":
-        return review_turns(rental, case, now)
+    if status == "received by the owner":
+        return {"borrower": f"send the return report by the end of {last_report_day(rental)}"}
     return {}
 
 
-def review_turns(rental, case, now):
-    """The sides that were asked or reminded. If nobody has to answer now, the admin."""
+def review_turns(rental, case, role, now):
+    """The sides that were asked or reminded. Only the asked side and the admin know about a question (R27)."""
     turns = {}
-    for role in ("owner", "borrower"):
-        request = review.waits_for(case, role, now)
-        if request:
-            turns[role] = f"answer by {format_time(review.request_deadline(request))}"
-    is_reminded = case.review.reason == "Not reported" and not rental.report_time
-    if is_reminded and now < rules.day_end(rental, review.LAST_DAY):
-        turns.setdefault("borrower", f"send the return report by the end of {rental.end_date + timedelta(days=review.LAST_DAY)}")
-    return turns or {"admin": "check the evidence and decide"}
+    if review.owner_has_time(rental, case, now):
+        turns["owner"] = f"answer by {format_time(review.owner_deadline(rental, case))}"
+    if review.NOT_REPORTED in case.open_reasons and not rental.report_time and now < rules.day_end(rental, rules.LAST_DAY):
+        turns["borrower"] = f"send the return report by the end of {last_report_day(rental)}"
+    for side in ("owner", "borrower"):
+        question = review.open_question(case, side, now)
+        if question and role in (side, "admin"):
+            answer = f"answer the admin by {format_time(review.request_deadline(question))}"
+            turns[side] = f"{turns[side]}, and {answer}" if side in turns else answer
+    return turns or {"admin": "check the evidence and decide" if role == "admin" else "finish the review"}
 
 
 def turn_title(rental, turns, role):
@@ -95,73 +109,107 @@ def turn_title(rental, turns, role):
     return "Waiting for " + " and for ".join(f"the {who} to {what}" for who, what in turns.items())
 
 
-def messages_for(rental, case, last_review, role, now):
-    """The messages from the specs that this user sees now."""
+def messages_for(rental, case, role, now):
+    """The messages from the specs that this user sees now. The admin sees only the ones for both sides."""
     status = rental.rental_status
-    if status == "in review":
-        codes = ["M7"]
-        if case.review.reason == "Not reported" and not rental.report_time:
-            codes += {"owner": ["M14"], "borrower": ["M11"]}.get(role, [])
-        if review.waits_for(case, role, now):
-            codes.append("M10")
-    elif status == "closed" and last_review and last_review.closed_time == rental.closed_time:
-        codes = ["M9"]
+    pairs = []  # (for the owner, for the borrower)
+    if case.review:
+        pairs.append(("M7", "M7"))
+        if review.DESCRIPTION in case.open_reasons and status == "with the borrower":
+            pairs.append(("M30", "M30"))
+        if review.NOT_REPORTED in case.open_reasons and not rental.report_time:
+            pairs.append(("M14", "M11"))
+        asked = {side: review.open_question(case, side, now) for side in ("owner", "borrower")}
+        if review.platform_request(case) and review.owner_has_time(rental, case, now):
+            asked["owner"] = True
+        pairs.append(tuple("M10" if asked[side] else None for side in ("owner", "borrower")))
+        if status == "return reported" and review.owner_has_time(rental, case, now) and not review.platform_request(case):
+            pairs.append(("M5", "M4"))
     else:
+        if last_review_left_the_rental_open(rental, case):
+            pairs.append(("M32", "M32"))
         pickup = {"written": ("M20", "M19"), "note sent": ("M25", None), "corrected": ("M20", "M26")}
-        pair = {
-            "paid": ("M17", "M18"),
-            "pickup confirmed by the owner": pickup.get(rental.description_status),
-            "with the borrower": ("M23", "M23"),
-            "return reported": ("M5", "M4"),
-            "closed": (None, "M3"),
-            "cancelled": ("M21", "M21"),
-        }.get(status, (None, None))
-        codes = [pair[1] if role == "borrower" else pair[0]]
+        pairs.append(
+            {
+                "paid": ("M17", "M18"),
+                "pickup confirmed by the owner": pickup.get(rental.description_status),
+                "with the borrower": ("M23", "M23"),
+                "return reported": ("M5", "M4"),
+                "closed": ("M9", "M9") if closed_by_review(rental, case) else (None, "M3"),
+                "cancelled": ("M21", "M21"),
+            }.get(status, (None, None))
+        )
+    if status == "received by the owner" and not rental.report_time:
+        pairs.append(("M34", "M33"))
+    for for_owner, for_borrower in pairs:
+        both = for_owner if for_owner == for_borrower else None
+        code = {"owner": for_owner, "borrower": for_borrower}.get(role, both)
+        if code:
+            yield fill_message(rental, code)
+
+
+def fill_message(rental, code):
     values = {"{date}": rental.end_date, "{owner}": f"{rental.paid_to_owner}₪", "{borrower}": f"{rental.returned_to_borrower}₪"}
-    texts = [rules.MESSAGES[code] for code in codes if code]
+    text = rules.MESSAGES[code]
     for name, value in values.items():
-        texts = [text.replace(name, str(value)) for text in texts]
-    return texts
+        text = text.replace(name, str(value))
+    return text
 
 
-def review_sentence(rental, case):
-    """One sentence that says why the rental is in review."""
-    if case.review.reason == "Complaint":
-        last = case.complaints[-1]
-        return f"Reason: the {last.role} sent a complaint ({format_time(last.time)})."
-    if case.review.reason == "Not confirmed":
-        what = "the owner did not answer the return report in time"
-    elif case.review.reason == "Not reported":
-        what = "the borrower did not send a return report in time"
-    elif rental.no_book_time:
-        what = "the borrower said that they did not get the book"
-    else:
-        what = "the borrower did not confirm the pickup in time"
-    return f"Reason: {what} ({format_time(case.review.start_time)})."
+def last_review_left_the_rental_open(rental, case):
+    """M32 is for a review that solved a problem. After a pickup review the rental only starts (M23)."""
+    if not case.reviews or rental.deposit_status != "held":
+        return False
+    return any(item.reason != review.PICKUP for item in case.reviews[-1].reasons)
 
 
-def list_events(rental, descriptions, complaints, reviews, requests, owner, borrower):
-    """What really happened, oldest first. An event without a saved time is not shown."""
-    names = {"owner": owner["name"], "borrower": borrower["name"]}
+def closed_by_review(rental, case):
+    return bool(rental.settle_result) or (bool(case.reviews) and case.reviews[-1].closed_time == rental.closed_time)
+
+
+def visible_reasons(case, role):
+    """R27: a side sees the reason Complaint only if it sent one of the open complaints."""
+    senders = [item.role for item in case.open_complaints]
+    return [item for item in case.open_reasons if item != review.COMPLAINT or role == "admin" or role in senders]
+
+
+def review_sentences(rental, case, role):
+    """One sentence for each reason that this user can see. It says why the rental is in review."""
+    since = {item.reason: item.start_time for item in case.review.reasons if item.end_time is None}
+    texts = {
+        review.NOT_CONFIRMED: "The owner did not answer the return report in time",
+        review.NOT_REPORTED: "The borrower did not send a return report in time",
+        review.DESCRIPTION: "The borrower has the book, but does not agree with its description",
+        review.PICKUP: "The borrower did not confirm the pickup in time",
+    }
+    if rental.no_book_time:
+        texts[review.PICKUP] = "The borrower said that they did not get the book"
+    sentences = [f"{texts[item]} ({format_time(since[item])})." for item in visible_reasons(case, role) if item in texts]
+    for complaint in case.open_complaints:
+        if role in (complaint.role, "admin"):
+            who = "You" if role == complaint.role else f"The {complaint.role}"
+            sentences.append(f"{who} sent a complaint ({format_time(complaint.time)}).")
+    return sentences
+
+
+def list_events(rental, case, descriptions, role, names):
+    """What really happened, oldest first. A side does not see a private event of the other side (R27)."""
     total = (rental.fee or 0) + (rental.deposit or 0)
     texts = {
         "note": f"{names['borrower']} wrote that the description is not right",
         "correction": f"{names['owner']} corrected the description",
     }
-    pickup_reviews = [item for item in reviews if item.reason == "Pickup not confirmed"]
-    other_reviews = [item for item in reviews if item.reason != "Pickup not confirmed"]
     # Events with the same time stay in this order
     events = [
         (rental.paid_time, f"{names['borrower']} paid {total}₪ (simulated)"),
         (rental.owner_pickup_time, f"{names['owner']} confirmed the pickup"),
         *((row["time"], texts[row["kind"]]) for row in descriptions if row["kind"] in texts),
         (rental.no_book_time, f"{names['borrower']} said that they did not get the book"),
-        *review_events(pickup_reviews, requests, names),
-        (rental.borrower_pickup_time, f"{names['borrower']} confirmed the pickup"),
+        (rental.borrower_pickup_time, f"{names['borrower']} confirmed that they have the book"),
         (rental.start_time, "The rental started"),
         (rental.report_time, f"{names['borrower']} sent the return report"),
-        *((item.time, f"{names[item.role]} sent a complaint: {item.kind}") for item in complaints),
-        *review_events(other_reviews, requests, names),
+        *complaint_events(case, role, names),
+        *review_events(case, role, names),
         (rental.return_confirmed_time, f"{names['owner']} confirmed the return"),
         (rental.closed_time, deposit_event(rental, names)),
         (rental.fee_paid_time, f"BookLoop paid {names['owner']} {rules.owner_fee(rental) if rental.fee else 0}₪"),
@@ -170,17 +218,26 @@ def list_events(rental, descriptions, complaints, reviews, requests, owner, borr
     return sorted((event for event in events if event[0]), key=lambda event: event[0])
 
 
-def review_events(reviews, requests, names):
-    askers = {"admin": "The admin", "platform": "BookLoop"}
-    for item in reviews:
-        own = [request for request in requests if request.review_id == item.id]
+def complaint_events(case, role, names):
+    for item in case.complaints:
+        if role in (item.role, "admin"):
+            yield item.time, f"{names[item.role]} sent a complaint: {item.kind}"
+            yield item.decision_time, f"The admin {item.result} the complaint from {names[item.role]}: {item.kind}"
+
+
+def review_events(case, role, names):
+    for item in case.reviews:
         yield item.start_time, "The review started"
-        for request in own:
-            if request.asked_by in askers:
-                yield request.time, f"{askers[request.asked_by]} asked {names[request.role]}"
-        for request in own:
-            yield request.answer_time, f"{names[request.role]} answered"
-        yield item.closed_time, f"The review closed: {item.decision}"
+        for reason in item.reasons:
+            if reason.reason != review.COMPLAINT:
+                yield reason.start_time, f"Reason for the review: {reason.reason}"
+        for request in item.requests:
+            if request.asked_by == "platform":
+                yield request.time, f"BookLoop asked {names[request.role]} to answer the return report"
+            elif role in (request.role, "admin"):
+                yield request.time, f"The admin asked {names[request.role]}"
+                yield request.answer_time, f"{names[request.role]} answered"
+        yield item.closed_time, f"The review closed. {item.ended}"
 
 
 def deposit_event(rental, names):
@@ -191,41 +248,18 @@ def deposit_event(rental, names):
 # Reading and saving
 
 def load(db, rental_id=1):
-    """Get the rental after doing everything that is due at the current time."""
+    """Get the rental and its reviews, after doing everything that is due at the current time."""
     now = database.get_time(db)
     rental = database.get_rental(db, rental_id)
-    rules.update_for_time(rental, now)
-    save(db, rental)
-    return rental, now
+    case = database.get_case(db, rental_id)
+    review.update_for_time(rental, case, now)
+    save(db, rental, case)
+    return rental, case, now
 
 
-def save(db, rental):
-    """Save the rental. If it just went to review, save the review and the platform's request too."""
+def save(db, rental, case):
     database.save_rental(db, rental)
-    if rental.rental_status != "in review":
-        return
-    current = load_case(db, rental).review
-    if current is None:
-        current = review.Review(rental.id, rental.review_reason, rental.review_time)
-        database.save_item(db, "review", current)
-        request = review.first_request(current)
-        if request:
-            database.save_item(db, "request", request)
-    elif current.reason != rental.review_reason:
-        current.reason = rental.review_reason
-        database.save_item(db, "review", current)
-
-
-def load_case(db, rental):
-    """The open review of this rental with its requests, complaints and the borrower's note."""
-    current = next((item for item in database.get_reviews(db, rental.id) if item.closed_time is None), None)
-    notes = [row["text"] for row in database.get_rows(db, "description", rental.id) if row["kind"] == "note"]
-    return review.Case(
-        review=current,
-        requests=database.get_requests(db, current.id) if current else [],
-        complaints=database.get_complaints(db, rental.id),
-        note=notes[-1] if notes else None,
-    )
+    database.save_case(db, case)
 
 
 def get_sides(db, rental):
@@ -238,66 +272,80 @@ def get_top_bar(db, user):
     return {"users": database.get_users(db), "user": user, "now": database.get_time(db)}
 
 
-def page_data(db, rental, now, user, error=None, typed=None):
-    """Everything that rental.html shows. The admin's page uses it too."""
+def page_data(db, rental, case, now, user, error=None, typed=None, sent_form=None):
+    """Everything that rental.html shows. The admin's page uses it too. It has only what this user can see (R27)."""
     owner, borrower = get_sides(db, rental)
     role = user["role"]
-    case = load_case(db, rental)
-    reviews = database.get_reviews(db, rental.id)
-    requests = [request for item in reviews for request in database.get_requests(db, item.id)]
+    names = {"owner": owner["name"], "borrower": borrower["name"]}
     descriptions = database.get_rows(db, "description", rental.id)
-    in_review = rental.rental_status == "in review"
+    is_open = case.review is not None
     return get_top_bar(db, user) | {
         "rental": rental,
-        "case": case,
-        "names": {"owner": owner["name"], "borrower": borrower["name"]},
+        "in_review": is_open,
+        "review_label": ", ".join(visible_reasons(case, role)),
+        "names": names,
         "book": database.get_book(db, rental.book_id),
         "color": COLORS.get(rental.rental_status, "grey"),
         "stages": STAGES,
         "stage": STAGES.index(stage_of(rental)),
-        "title": turn_title(rental, turns_of(rental, case, now), role),
-        "reason": review_sentence(rental, case) if in_review else None,
-        "messages": messages_for(rental, case, reviews[-1] if reviews else None, role, now),
+        "title": turn_title(rental, turns_of(rental, case, role, now), role),
+        "sentences": review_sentences(rental, case, role) if is_open else [],
+        "messages": list(messages_for(rental, case, role, now)),
         "descriptions": descriptions,
-        "requests": requests,
-        "reviews": reviews,
-        "photos": database.get_rows(db, "photo", rental.id),
-        "events": list_events(rental, descriptions, case.complaints, reviews, requests, owner, borrower),
-        "can": {
-            "complain": role != "admin" and review.can_complain(rental, case, role, now),
-            "answer": review.can_answer(case, role, now),
-            "report": role == "borrower" and review.can_report_late(rental, case),
-            "confirm_return": role == "owner" and review.can_confirm_return(rental, case),
-            "confirm_pickup": role == "borrower" and review.can_confirm_pickup(case),
-        },
+        "complaints": [item for item in case.complaints if role in (item.role, "admin")],
+        "requests": [item for item in case.requests if item.asked_by == "admin" and role in (item.role, "admin")],
+        "decided_reviews": [item for item in case.reviews if item.pickup_reason or item.description_reason],
+        "photos": visible_photos(db, rental, user),
+        "shared": [dict(item) for item in database.get_shared_photos(db, rental.id) if role in (item["role"], "admin")],
+        "events": list_events(rental, case, descriptions, role, names),
+        "is_successful": rules.is_successful(rental, case.complaints),
+        "can": what_can_they_do(rental, case, role, now),
         "error": error,
         "typed": typed or {},
+        "sent_form": sent_form,
         "rules": rules,
         "review": review,
     }
 
 
-def show_page(request, db, user_id, error=None, typed=None):
-    rental, now = load(db)
+def what_can_they_do(rental, case, role, now):
+    """docs/DESIGN.md: a user never sees a button that they cannot use now."""
+    waits = rental.start_time is not None and rental.deposit_status == "held"
+    in_pickup_review = review.PICKUP in case.open_reasons
+    waits_for_pickup = rental.rental_status == "pickup confirmed by the owner"
+    has_note = rental.description_status == "note sent"
+    return {
+        "correct": role == "owner" and waits_for_pickup and has_note and not in_pickup_review,
+        "answer_pickup": role == "borrower" and waits_for_pickup and (in_pickup_review or not has_note),
+        "refuse_pickup": not in_pickup_review,
+        "report": role == "borrower" and waits and not rental.report_time and now < rules.day_end(rental, rules.LAST_DAY),
+        "confirm_return": role == "owner" and waits and not rental.return_confirmed_time,
+        "complain": role != "admin" and review.can_complain(rental, case, role, now),
+        "answer": role != "admin" and review.open_question(case, role, now) is not None,
+    }
+
+
+def show_page(request, db, user_id, error=None, typed=None, sent_form=None):
+    rental, case, now = load(db)
     owner, borrower = get_sides(db, rental)
     user = borrower if user_id == borrower["id"] else owner
-    data = page_data(db, rental, now, user, error, typed)
+    data = page_data(db, rental, case, now, user, error, typed, sent_form)
     return templates.TemplateResponse(request, "rental.html", data, status_code=400 if error else 200)
 
 
-def do_action(request, user_id, role, action, typed=None):
-    """Run one action. A refused action shows its message and saves nothing."""
+def do_action(request, user_id, role, action, typed=None, form=None):
+    """Run one action. A refused action shows its message next to the field in this form, and saves nothing."""
     path = request.app.state.database_path
     try:
         with database.open_database(path) as db:
-            rental, now = load(db)
+            rental, case, now = load(db)
             owner, borrower = get_sides(db, rental)
             if user_id == (owner if role == "owner" else borrower)["id"]:
-                action(db, rental, now)
-                save(db, rental)
+                action(db, rental, case, now)
+                save(db, rental, case)
     except rules.RuleError as refused:
         with database.open_database(path) as db:
-            return show_page(request, db, user_id, refused, typed)
+            return show_page(request, db, user_id, refused, typed, form)
     except rules.WrongStep:
         pass  # for example a second click: show the page as it is now
     return RedirectResponse(f"/?user={user_id}", status_code=303)
@@ -323,64 +371,73 @@ def amounts(
     days: str = Form(""),
 ):
     typed = {"book_value": book_value, "fee": fee, "deposit": deposit, "days": days}
-    return do_action(request, user, "owner", lambda db, rental, now: rules.set_amounts(rental, **typed), typed)
+    return do_action(request, user, "owner", lambda db, rental, case, now: rules.set_amounts(rental, **typed), typed, "amounts")
 
 
 @router.post("/pay")
 def pay(request: Request, user: int = Form()):
-    return do_action(request, user, "borrower", lambda db, rental, now: rules.pay(rental, now))
+    return do_action(request, user, "borrower", lambda db, rental, case, now: rules.pay(rental, now))
 
 
 @router.post("/pickup/owner")
 def owner_confirms(request: Request, user: int = Form(), description: str = Form(""), photos: list[UploadFile] = File([])):
-    def action(db, rental, now):
+    def action(db, rental, case, now):
         rules.owner_confirms_pickup(rental, description, now)
         save_photos(request, db, rental, user, "pickup", photos, now)
         database.add_description(db, rental.id, user, "original", rental.description, now)
 
-    return do_action(request, user, "owner", action, {"description": description})
-
-
-@router.post("/pickup/note")
-def description_note(request: Request, user: int = Form(), note: str = Form("")):
-    def action(db, rental, now):
-        text = rules.send_description_note(rental, note)
-        database.add_description(db, rental.id, user, "note", text, now)
-
-    return do_action(request, user, "borrower", action, {"note": note})
-
-
-@router.post("/pickup/correct")
-def correct_description(request: Request, user: int = Form(), description: str = Form("")):
-    def action(db, rental, now):
-        rules.correct_description(rental, description)
-        database.add_description(db, rental.id, user, "correction", rental.description, now)
-
-    return do_action(request, user, "owner", action, {"description": description})
+    return do_action(request, user, "owner", action, {"description": description}, "pickup")
 
 
 @router.post("/pickup/borrower")
 def borrower_confirms(request: Request, user: int = Form()):
-    return do_action(request, user, "borrower", lambda db, rental, now: rules.borrower_confirms_pickup(rental, now))
+    return do_action(request, user, "borrower", lambda db, rental, case, now: review.confirm_pickup(rental, case, now))
+
+
+@router.post("/pickup/disagree")
+def borrower_disagrees(request: Request, user: int = Form(), note: str = Form("")):
+    def action(db, rental, case, now):
+        text = review.disagree_with_description(rental, case, note, now)
+        database.add_description(db, rental.id, user, "note", text, now)
+
+    return do_action(request, user, "borrower", action, {"note": note}, "disagree")
+
+
+@router.post("/pickup/note")
+def description_note(request: Request, user: int = Form(), note: str = Form("")):
+    def action(db, rental, case, now):
+        text = rules.send_description_note(rental, note, now)
+        database.add_description(db, rental.id, user, "note", text, now)
+
+    return do_action(request, user, "borrower", action, {"note": note}, "note")
+
+
+@router.post("/pickup/correct")
+def correct_description(request: Request, user: int = Form(), description: str = Form("")):
+    def action(db, rental, case, now):
+        rules.correct_description(rental, description, now)
+        database.add_description(db, rental.id, user, "correction", rental.description, now)
+
+    return do_action(request, user, "owner", action, {"description": description}, "correct")
 
 
 @router.post("/pickup/no-book")
 def no_book(request: Request, user: int = Form()):
-    return do_action(request, user, "borrower", lambda db, rental, now: rules.borrower_did_not_get_book(rental, now))
+    return do_action(request, user, "borrower", lambda db, rental, case, now: review.did_not_get_book(rental, case, now))
 
 
 @router.post("/report")
 def report(request: Request, user: int = Form(), photos: list[UploadFile] = File([])):
-    def action(db, rental, now):
-        rules.send_return_report(rental, now)
+    def action(db, rental, case, now):
+        review.send_report(rental, case, now)
         save_photos(request, db, rental, user, "return report", photos, now)
 
-    return do_action(request, user, "borrower", action)
+    return do_action(request, user, "borrower", action, form="report")
 
 
 @router.post("/return/confirm")
 def confirm_return(request: Request, user: int = Form()):
-    return do_action(request, user, "owner", lambda db, rental, now: rules.confirm_return(rental, now))
+    return do_action(request, user, "owner", lambda db, rental, case, now: review.confirm_return(rental, case, now))
 
 
 @router.post("/complaint/{role}")
@@ -390,17 +447,17 @@ def complaint(
     user: int = Form(),
     kind: str = Form(""),
     complaint: str = Form(""),
+    received: str = Form(""),
     photos: list[UploadFile] = File([]),
 ):
-    def action(db, rental, now):
-        item = review.send_complaint(rental, load_case(db, rental), role, kind, complaint, now)
-        save_photos(request, db, rental, user, "complaint", photos, now)
-        database.save_item(db, "complaint", item)
+    def action(db, rental, case, now):
+        item = review.send_complaint(rental, case, role, kind, complaint, received == "yes", now)
+        database.save_case(db, case)  # the photos need the id of the complaint
+        save_photos(request, db, rental, user, "complaint", photos, now, complaint_id=item.id)
 
-    return do_action(request, user, role, action, {"kind": kind, "complaint": complaint})
+    typed = {"kind": kind, "complaint": complaint, "received": received}
+    return do_action(request, user, role, action, typed, "complaint")
 
-
-# What the two sides do during a review (spec 002)
 
 @router.post("/review/answer/{role}")
 def answer(
@@ -410,40 +467,8 @@ def answer(
     answer: str = Form(""),
     photos: list[UploadFile] = File([]),
 ):
-    def action(db, rental, now):
-        item = review.send_answer(load_case(db, rental), role, answer, now)
-        save_photos(request, db, rental, user, "answer", photos, now)
-        database.save_item(db, "request", item)
+    def action(db, rental, case, now):
+        item = review.send_answer(rental, case, role, answer, now)
+        save_photos(request, db, rental, user, "answer", photos, now, request_id=item.id)
 
-    return do_action(request, user, role, action, {"answer": answer})
-
-
-@router.post("/review/report")
-def late_report(request: Request, user: int = Form(), photos: list[UploadFile] = File([])):
-    def action(db, rental, now):
-        item = review.report_late(rental, load_case(db, rental), now)
-        save_photos(request, db, rental, user, "return report", photos, now)
-        if item:
-            database.save_item(db, "request", item)
-
-    return do_action(request, user, "borrower", action)
-
-
-@router.post("/review/return/confirm")
-def confirm_return_in_review(request: Request, user: int = Form()):
-    def action(db, rental, now):
-        case = load_case(db, rental)
-        review.confirm_return_in_review(rental, case, now)
-        database.save_item(db, "review", case.review)
-
-    return do_action(request, user, "owner", action)
-
-
-@router.post("/review/pickup/confirm")
-def confirm_pickup_in_review(request: Request, user: int = Form()):
-    def action(db, rental, now):
-        case = load_case(db, rental)
-        review.confirm_pickup_in_review(rental, case, now)
-        database.save_item(db, "review", case.review)
-
-    return do_action(request, user, "borrower", action)
+    return do_action(request, user, role, action, {"answer": answer}, "answer")

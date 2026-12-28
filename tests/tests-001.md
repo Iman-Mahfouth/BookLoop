@@ -1,6 +1,6 @@
 # Tests for spec 001: Rent and return a book
 
-Spec: specs/001-rent-and-return.md. The messages M1 to M6 and M15 to M27 are written there.
+Spec: specs/001-rent-and-return.md. The messages M1 to M6, M15 to M27, M30 and M31 are written there.
 
 Data for every test, unless the input says something else:
 - Book value 60₪, rental fee 10₪, deposit 40₪. The rental length is 7 days.
@@ -9,6 +9,8 @@ Data for every test, unless the input says something else:
 - So the end date is 2027-01-10.
 
 All data is invented. The results are from the run of tests/test_001.py on the new code on 2026-12-25, in Claude's workspace. Iman ran them again on the same day on their own computer, and all of them passed. The results from before the rules changed are at the end of this file.
+
+On 2026-12-28 the rules changed (ADR-007 to ADR-009). The rows with "As expected" are new or have a new expected result. They were written before the code, and passed on the same day in Claude's workspace, after the code changed. All the other tests passed again too. Iman ran them on their own computer on the same day, and all of them passed. The photos in all the tests are now real images. The old rows are at the end of this file.
 
 | ID | AC | Exact input | Expected result | Actual | Pass/Fail |
 |---|---|---|---|---|---|
@@ -40,12 +42,24 @@ All data is invented. The results are from the run of tests/test_001.py on the n
 | T64 (nasty input) | AC1 | Three tries in the fee field: 10.5, 0.5, 9.99 | Each one is refused with M2. Nothing is saved | All three refused with M2. Nothing saved | Pass |
 | T65 | AC41 | Rental fee 15₪. No return report. Now it is 2027-01-11 at 00:00 | The commission is 1₪. The owner gets 14₪ | Commission 1₪. Owner got 14₪ | Pass |
 | T66 | AC41 | Rental fee 5₪. No return report. Now it is 2027-01-11 at 00:00 | The commission is 0₪. The owner gets 5₪ | Commission 0₪. Owner got 5₪ | Pass |
-| T67 | AC42 | The owner confirms the pickup on 2027-01-03 at 09:30 with "good, no marks". At 10:00 the borrower writes "The cover is torn" | The rental did not start. Owner sees M25 and "The cover is torn". The borrower's time still ends on 2027-01-05 at 09:30 | Not started. M25 and the note shown. Time still ends 2027-01-05 at 09:30 | Pass |
+| T67 | AC42 | The owner confirms the pickup on 2027-01-03 at 09:30 with "good, no marks". At 10:00 the borrower says that they did not take the book and writes "The cover is torn" | The rental did not start. Owner sees M25 and "The cover is torn". The borrower's time still ends on 2027-01-05 at 09:30 | As expected | Pass |
 | T68 | AC42 | After T67, the owner changes the description to "good, the cover is torn" at 12:00. The borrower confirms at 13:00 | 12:00: borrower sees the new description and M26, and the rental did not start. 13:00: the rental starts. The end date is 2027-01-10 | 12:00: new description and M26 shown, not started. 13:00: started. End date 2027-01-10 | Pass |
-| T69 (nasty input) | AC42 | The owner confirms the pickup. The borrower sends a note about the description with only spaces | Refused with M22. The owner sees no note. The rental did not start | Refused with M22. No note saved. Not started | Pass |
+| T69 (nasty input) | AC42 | The owner confirms the pickup. The borrower says that they did not take the book and sends a note with only spaces | Refused with M22. The owner sees no note. The rental did not start | As expected | Pass |
 | T70 (nasty input) | AC43 | The borrower sends the return report on 2027-01-09 at 10:00. The owner writes "10 pages are torn" at 15:00 and does not choose a type | Refused with M27. No review starts. The 40₪ deposit is still held | Refused with M27. No review. Deposit held | Pass |
 | T71 (nasty input) | AC43 | On 2027-01-05 the borrower sends the complaint "The book was not returned" with the type Book not returned | Refused with M27. No review starts | Refused with M27. No review | Pass |
 | T81 | AC42 | After T67, the owner does not correct the description and the borrower does not confirm. Now it is 2027-01-05 at 09:30 | The rental did not start. Review with the reason Pickup not confirmed. The 50₪ are still held | Not started. In review: Pickup not confirmed. 50₪ held | Pass |
+
+## The new rules of 2026-12-28
+
+| ID | AC | Exact input | Expected result | Actual | Pass/Fail |
+|---|---|---|---|---|---|
+| T88 | AC50 | The owner confirms the pickup on 2027-01-03 at 09:30. At 10:00 the borrower says that they have the book and writes "The cover is torn" | The rental starts on 2027-01-03 at 10:00. The end date is 2027-01-10. Review with the reason Description. Both see M30. The 40₪ deposit is still held | As expected | Pass |
+| T89 (nasty input) | AC50 | Same as T88, but the note has only spaces | Refused with M22. The rental did not start, no review starts and no note is saved | As expected | Pass |
+| T90 | AC51 | No return report. Check on 2027-01-10 at 23:00, on 2027-01-11 at 00:00 and on 2027-01-13 at 00:00 | 2027-01-10: not late. 2027-01-11: both see "Late". 2027-01-13: a review is open and both still see "Late" | As expected | Pass |
+| T91 | AC51 | The borrower sends the return report on 2027-01-12 at 10:00. The owner confirms at 12:00 | 10:00: no "Late", and the page says "Return reported on 2027-01-12, 2 days late." 12:00: closed, no "Late", and the date of the report is still there | As expected | Pass |
+| T92 (nasty input) | AC38 | Four tries in the return report: a fake JPG of 5 bytes, a real JPG cut in the middle, a PNG with only its first bytes, a real PNG that is cut | Each one is refused with M24. The return is not reported and no photo is saved | As expected | Pass |
+| T93 (nasty input) | AC38 | A real PNG of 8000 x 7000 pixels (56 million) in a small file | Refused with M24. Nothing is saved | As expected | Pass |
+| T94 (nasty input) | AC38 | Two photos together: a real JPG and a fake JPG | Refused with M24. The real photo is not saved either | As expected | Pass |
 
 ## Old results, replaced
 
@@ -56,3 +70,10 @@ These are from the run of tests/test_001.py on 2026-12-25, before R1 changed to 
 | T01 | AC1 | Book value 60, fee 10, deposit 50 | Accepted (the total is exactly 60) | Accepted. Deposit saved: 50₪ | Pass (old rules) |
 | T02 | AC1 | Book value 60, fee 10, deposit 51 | Refused with M1 | Refused with M1. Nothing saved | Pass (old rules) |
 | T03 (nasty input) | AC1 | Four tries in the deposit field: empty, 0, -40, abc | Each one is refused with M2 | All four refused with M2. Nothing saved | Pass (old rules) |
+
+These are from the run on 2026-12-25, before the rules of 2026-12-28. They are history only.
+
+| ID | AC | Exact input | Expected result | Actual | Pass/Fail |
+|---|---|---|---|---|---|
+| T67 | AC42 | The owner confirms the pickup on 2027-01-03 at 09:30 with "good, no marks". At 10:00 the borrower writes "The cover is torn" | The rental did not start. Owner sees M25 and "The cover is torn". The borrower's time still ends on 2027-01-05 at 09:30 | Not started. M25 and the note shown. Time still ends 2027-01-05 at 09:30 | Pass |
+| T69 (nasty input) | AC42 | The owner confirms the pickup. The borrower sends a note about the description with only spaces | Refused with M22. The owner sees no note. The rental did not start | Refused with M22. No note saved. Not started | Pass |
