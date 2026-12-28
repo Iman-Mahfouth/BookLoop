@@ -1108,7 +1108,7 @@ For EVIDENCE.md, this run is 0 problems found, 0 fixed, with one note.
 Claude ran them in its own workspace. On 2026-12-28 Iman ran them on their own computer: 163 of 163 passed, in 73.83 seconds, and Iman tried the website. That was before T130 and T131 replaced one technical check. On 2026-12-29 at about 12:20 AM Iman ran the last version: 164 of 164 passed, in 67.72 seconds. After that the code changed for Iman's condition on R24, with 7 new test runs (T132 to T135): 171 of 171 passed in Claude's workspace. Then Iman ran them on their own computer, on 2026-12-29 before 12:51 AM: 171 of 171 passed, in 66.52 seconds.
 
 - The new tests on the old code: 88 of 161 test runs failed, as they should, because the tests were written first. One ID can have more than one run.
-- The same tests on the new code: all 161 passed. Then we added a technical check for R27, and T130 and T131 for Iman's condition on R24: solving the last complaint does not settle the deposit by itself. Then it was 164 of 164. T132 to T135 came after the third brain review, and now it is 171 of 171.
+- The same tests on the new code: all 161 passed. Then we added a technical check for R27, and T130 and T131 for Iman's condition on R24: solving the last complaint does not settle the deposit by itself. Then it was 164 of 164. T132 to T135 came after the third brain review, and then it was 171 of 171. T136 came after the last check on GitHub, and now it is 172 of 172.
 
 Why the 88 runs failed on the old code:
 
@@ -1128,3 +1128,12 @@ The old tests also need real photos now. Some of them used a file that only look
 - Browser: Claude used the website in Chrome with buttons only, as the three users, on a computer screen and a phone screen. It tried the pickup choices, the description review, a normal return, a complaint with a shared photo, the settlements, a late report with a silent owner, the same harm, a disputed return and a fake photo. No page error, and no page wider than the phone.
 - Random actions: about 190 random rentals. The deposit was always held or shared completely, a settled deposit never changed, and no rental was stuck.
 - Brain and code: a script compared the 39 messages, the time limits, the photo limits, the rental statuses and the file map. It did not check the statuses of the description, so it missed the problem that the second brain review found. Now it checks the statuses of the rental, the fee, the deposit and the description. No differences.
+
+## Last fix, after the final check
+
+Date: 2026-12-29. Iman's final check used the version on GitHub (commit 9d666fc): 171 of 171 tests passed, and the website was used in a real browser, on a computer screen and a phone screen. It found two small things:
+
+- The admin page: with two open complaints and a return that the owner did not confirm, the page said "Solve the problems one by one" but showed no button. The rules were right, only the button was missing. We wrote T136 first, and it failed. Then we changed one condition in routes/admin.py: it counted the reasons of the review, not the complaints.
+- ADR-007, line 14: it did not say that this is about a rental with no return report. Now it does. The rule did not change: spec 002 and the code already had it.
+
+After both, 172 of 172 tests passed in Claude's workspace. We did not repeat the brain tests, because no rule changed.

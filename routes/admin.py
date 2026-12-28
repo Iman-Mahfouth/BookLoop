@@ -76,7 +76,7 @@ def decision_data(rental, case, now, names, sent_form=None):
         "owner_is_silent": must_decide and is_silent,
         "can_change_silence": is_silent and review.not_back_before_report(rental, case) and review.has_new_evidence(case),
         # When nothing else is left, the decision about this problem also has to settle the deposit (R23)
-        "only_settle": must_decide and len(case.open_reasons) == 1,
+        "only_settle": must_decide and len(case.open_reasons) == 1 and len(case.open_complaints) < 2,
     }
 
 

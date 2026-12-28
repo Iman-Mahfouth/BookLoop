@@ -11,7 +11,7 @@ A complaint and the rental were closed together. So if the borrower complained w
 - If a complaint is accepted before the return is finished, the amount is saved. It is paid only in the final settlement.
 - When the borrower reported the return, the owner confirmed it, nothing is open and no amount is saved, the borrower gets the deposit back at once. If only the owner confirmed, this happens when day 14 after the end date is over.
 - The borrower can send a return report until the end of day 14 after the end date, and not later.
-- If the admin accepts a Book not returned complaint before this day, it is not final. The borrower can still give the book back and report it, and then the admin looks at the evidence again.
+- If the admin accepts a Book not returned complaint before this day, and no return report has been sent, it is not final. The borrower can still give the book back and report it, and then the admin looks at the evidence again.
 - If the return report is missing, the admin also looks at real evidence that the book came back.
 
 ## Why

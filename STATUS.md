@@ -10,10 +10,11 @@ Date: 2026-12-29
 - Design of the pages: docs/DESIGN.md
 - Skill: .claude/skills/check-rental-rules/SKILL.md, tried once in a new session
 - Front page: CLAUDE.md. /memory shows that it loads with STATUS.md.
-- Before the changes of 2026-12-28: website code and page for spec 001. All the tests in tests/tests-001.md passed on Iman's computer, and Iman tried the website.
-- Before the changes of 2026-12-28: website code and admin page for spec 002. All the tests in tests/tests-002.md passed on Iman's computer, and the tests of spec 001 passed again. Iman tried the admin page and found two problems. Both are fixed: the admin can share the deposit for the type Other, and everyone sees what the admin wrote.
-- Brain tests: the stranger test before and after, two trap tests, the AC3 trace and the brain review. After ADR-006 we repeated all of them except the test before. After the website was finished, we repeated them a third time. After ADR-007 to ADR-009 we repeated them a fourth time. The first three brain reviews of this round found 5 small differences between files, and they are fixed. The last review found no problems. The results are in EVIDENCE.md.
-- New rules of 2026-12-28 (ADR-007 to ADR-009, and AC50 to AC80), approved by Iman: the brain, the tests, the code and the pages. This includes Iman's condition on R24: no decision while a question from the admin is open. All 171 tests passed on Iman's computer. Iman tried the website before this last condition. The version before these rules is commit 9e8cd67.
+- Website for spec 001: code, page and tests.
+- Website for spec 002: code, admin page and tests. Iman tried both parts.
+- Brain tests: four rounds. The last brain review found no problems. The results are in EVIDENCE.md.
+- New rules of 2026-12-28 (ADR-007 to ADR-009, and AC50 to AC80), approved by Iman: the brain, the tests, the code and the pages. The website was tried in a real browser after the last rule change. The version before these rules has the tag submitted-version.
+- Last fix: the admin page shows a button for each open complaint (T136). All 172 tests passed in Claude's workspace.
 
 ## In progress
 - Nothing now.

@@ -1278,3 +1278,20 @@ def test_T135_a_question_holds_every_problem_in_the_review(site):
     site.decide(**decision)
     assert [item.result for item in site.complaints] == ["rejected", "rejected"]
     assert held(site.rental)
+
+
+def test_T136_two_open_complaints_can_be_solved_one_by_one(site):
+    solve, settle = "Solve the complaint, the rental goes on", "Solve and settle the deposit"
+    site.start()
+    site.report()
+    site.complain()
+    site.borrower_complains("2027-01-09T16:00")
+    site.ask_and_answer("2027-01-09T17:00", "owner", "borrower")
+    page = site.admin_page()
+    assert "Solve the problems one by one" in page
+    assert page.count(solve) == 2 and settle not in page
+    site.decide(action="solve", borrower="rejected", reason="No evidence")
+    assert [item.result for item in site.complaints] == [None, "rejected"]
+    assert in_review(site, "Complaint") and held(site.rental)
+    page = site.admin_page()
+    assert settle in page and solve not in page
